@@ -32,6 +32,12 @@
       <summary>Вигляд нагадувань на дисплеї</summary>
       <div id="reminders-controls"></div>
     </details>
+    <form id="picture-form">
+      <label for="picture-file">Картинка для дисплея</label>
+      <input id="picture-file" type="file" accept="image/png,image/jpeg,image/webp" required>
+      <button type="submit">Завантажити картинку</button>
+      <span id="picture-status" role="status"></span>
+    </form>
     <form id="form">
       <label for="message">Текст нагадування</label>
       <input id="message" maxlength="100" required>
@@ -113,6 +119,43 @@
     });
 
     load().catch(() => { status.textContent = "Нагадування недоступні"; });
+
+    const pictureForm = document.querySelector("#picture-form");
+    pictureForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      const fileInput = document.querySelector("#picture-file");
+      const file = fileInput.files[0];
+      if (!file) return;
+      const button = pictureForm.querySelector("button");
+      const message = document.querySelector("#picture-status");
+      if (file.size > 5 * 1024 * 1024) {
+        message.textContent = "Розмір картинки має бути до 5 МБ";
+        return;
+      }
+      button.disabled = true;
+      message.textContent = "Завантаження…";
+      try {
+        const bitmap = await createImageBitmap(file);
+        bitmap.close();
+        const response = await fetch("/api/display-picture", {
+          method: "PUT",
+          headers: { "Content-Type": file.type || "application/octet-stream" },
+          body: file,
+          signal: AbortSignal.timeout(20000)
+        });
+        if (response.status === 400 || response.status === 415) {
+          message.textContent = "Вибери справжню картинку PNG, JPEG або WebP";
+          return;
+        }
+        if (!response.ok) throw new Error();
+        message.textContent = "Картинку збережено";
+        fileInput.value = "";
+      } catch {
+        message.textContent = "Не вдалося завантажити картинку";
+      } finally {
+        button.disabled = false;
+      }
+    });
   </script>
   <script src="/reminder-layout.js"></script>
 </body>

@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import socket
@@ -23,7 +24,9 @@ LAYOUT_LIMITS = {
     "reminders-heading-size": (12, 26, 19),
     "reminders-text-size": (10, 24, 14),
 }
-DISPLAY_SWITCHES = ("battery-enabled", "battery-visible", "dark-theme")
+DISPLAY_SWITCHES = ("battery-enabled", "battery-visible", "dark-theme", "picture-enabled")
+PICTURE_TYPES = {"image/png", "image/jpeg", "image/webp"}
+PICTURE_LIMIT = 5 * 1024 * 1024
 ICONS = {
     f"/icons/{name}.svg": INDEX.parent / "icons" / f"{name}.svg"
     for name in ("clear", "drone", "rocket", "unknown")
@@ -42,7 +45,9 @@ WEATHER_URL = "https://api.open-meteo.com/v1/forecast?" + urlencode({
     "current": ",".join(CURRENT),
     "hourly": "temperature_2m,weather_code,is_day",
 })
-ALERT_URL = "https://tryvoha.online/api/v1/alerts/kyiv"
+ALERT_REGION = "kyiv"
+ALERT_REGION_NAME = "м. Київ"
+ALERT_URL = f"https://tryvoha.online/api/v1/alerts/{ALERT_REGION}"
 
 
 def read_json(url):
@@ -71,8 +76,8 @@ FORECAST_HOURS = {f"{hour:02d}:00" for hour in range(0, 24, 3)}
 
 def fetch_alert():
     data = read_json(ALERT_URL)
-    if data["slug"] != "kyiv" or not isinstance(data["active"], bool):
-        raise ValueError("Invalid Kyiv alert response")
+    if data["slug"] != ALERT_REGION or not isinstance(data["active"], bool):
+        raise ValueError("Invalid regional alert response")
     level = data["level"]
     if data["active"]:
         if not isinstance(level, str) or not level.strip():
@@ -81,9 +86,10 @@ def fetch_alert():
         if state is None:
             return {"state": "other", "type": level.strip()}
     else:
-        state = "clear" if level is None else None
-    if state is None:
-        raise ValueError("Unrecognized Kyiv alert state")
+        active_anywhere = data["active_anywhere"]
+        if not isinstance(active_anywhere, bool) or level is not None:
+            raise ValueError("Invalid regional alert status")
+        state = "partial" if active_anywhere else "clear"
     return {"state": state}
 
 
@@ -145,10 +151,26 @@ def reminder_layout(updates=None):
                 updates.items(),
             )
         stored = dict(db.execute("SELECT name, value FROM reminder_layout"))
+        picture = display_picture(db, "revision")
         return {
             **{name: stored.get(name, limits[2]) for name, limits in LAYOUT_LIMITS.items()},
             **{name: bool(stored.get(name, False)) for name in DISPLAY_SWITCHES},
+            "pictureRevision": picture[0] if picture else None,
         }
+
+
+def display_picture(db, fields="content_type, body"):
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE name = 'display_picture'").fetchone():
+        return None
+    return db.execute(f"SELECT {fields} FROM display_picture WHERE id = 1").fetchone()
+
+
+def picture_matches(content_type, body):
+    if content_type == "image/png":
+        return body.startswith(b"\x89PNG\r\n\x1a\n")
+    if content_type == "image/jpeg":
+        return body.startswith(b"\xff\xd8\xff")
+    return body.startswith(b"RIFF") and body[8:12] == b"WEBP"
 
 
 class DisplayHandler(BaseHTTPRequestHandler):
@@ -174,6 +196,15 @@ class DisplayHandler(BaseHTTPRequestHandler):
             self.respond(LAYOUT_SCRIPT.read_bytes(), "text/javascript; charset=utf-8")
         elif path == "/api/reminder-layout":
             self.layout_response()
+        elif path == "/api/display-picture":
+            try:
+                with closing(sqlite3.connect(REMINDERS_DB)) as db:
+                    picture = display_picture(db)
+            except sqlite3.Error:
+                return self.send_error(503, "Picture storage unavailable")
+            if picture is None:
+                return self.send_error(404)
+            self.respond(picture[1], picture[0])
         elif path == "/api/reminders":
             self.reminder_response()
         elif path == "/api/display":
@@ -186,8 +217,10 @@ class DisplayHandler(BaseHTTPRequestHandler):
             bound_host, port = self.server.server_address
             if bound_host not in ("0.0.0.0", "127.0.0.1"):
                 host = bound_host
-            self.respond(json.dumps({"remindersUrl": f"http://{host}:{port}/reminders"}).encode(),
-                         "application/json")
+            self.respond(json.dumps({
+                "remindersUrl": f"http://{host}:{port}/reminders",
+                "alertRegion": {"name": ALERT_REGION_NAME},
+            }).encode(), "application/json")
         elif path in ICONS:
             self.respond(ICONS[path].read_bytes(), "image/svg+xml")
         else:
@@ -199,7 +232,10 @@ class DisplayHandler(BaseHTTPRequestHandler):
         self.write_reminder("add")
 
     def do_PUT(self):
-        if urlsplit(self.path).path == "/api/reminder-layout":
+        path = urlsplit(self.path).path
+        if path == "/api/display-picture":
+            return self.write_picture()
+        if path == "/api/reminder-layout":
             if not self.same_origin():
                 return self.send_error(403)
             if self.headers.get_content_type() != "application/json":
@@ -226,6 +262,30 @@ class DisplayHandler(BaseHTTPRequestHandler):
         item_id = self.reminder_id()
         if item_id is not None:
             self.write_reminder("edit", item_id)
+
+    def write_picture(self):
+        if not self.same_origin():
+            return self.send_error(403)
+        content_type = self.headers.get_content_type()
+        if content_type not in PICTURE_TYPES:
+            return self.send_error(415)
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            return self.send_error(400)
+        if not 0 < length <= PICTURE_LIMIT:
+            return self.send_error(413)
+        body = self.rfile.read(length)
+        if len(body) != length or not picture_matches(content_type, body):
+            return self.send_error(400, "Invalid picture")
+        revision = hashlib.sha256(body).hexdigest()
+        try:
+            with closing(sqlite3.connect(REMINDERS_DB)) as db, db:
+                db.execute("CREATE TABLE IF NOT EXISTS display_picture (id INTEGER PRIMARY KEY, content_type TEXT NOT NULL, body BLOB NOT NULL, revision TEXT NOT NULL)")
+                db.execute("INSERT OR REPLACE INTO display_picture VALUES (1, ?, ?, ?)", (content_type, body, revision))
+        except sqlite3.Error:
+            return self.send_error(503, "Picture storage unavailable")
+        self.respond(json.dumps({"pictureRevision": revision}).encode(), "application/json")
 
     def write_reminder(self, action, item_id=None):
         if self.headers.get_content_type() != "application/json":
@@ -287,6 +347,7 @@ class DisplayHandler(BaseHTTPRequestHandler):
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
+            self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             self.wfile.write(body)

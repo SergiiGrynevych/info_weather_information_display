@@ -91,6 +91,18 @@
     .alert-summary { display: flex; align-items: center; justify-content: end; gap: 5px; font-size: clamp(10px, 1.55vw, 12px); font-weight: 700; text-align: right; }
     .alert-summary-text { display: grid; gap: 3px; }
     .alert-summary-icon { width: clamp(20px, 4vw, 32px); flex-shrink: 0; }
+    .picture-temperature { display: none; white-space: nowrap; font-size: clamp(15px, 2.8vw, 22px); }
+    .display.with-picture .picture-temperature { display: inline; }
+    .display.with-picture .upper-grid,
+    .display.with-picture .forecast-card { display: none; }
+    .display-picture {
+      grid-area: current-start / current-start / forecast-end / current-end;
+      min-width: 0;
+      min-height: 0;
+      border: 2px solid;
+      overflow: hidden;
+    }
+    .display-picture img { display: block; width: 100%; height: 100%; object-fit: contain; }
     .top-icon { width: 22px; height: 22px; flex: 0 0 auto; }
 
     .upper-grid { grid-area: current; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 5px; }
@@ -264,6 +276,7 @@
       </div>
       <div class="alert-summary">
         <img class="alert-summary-icon" id="alert-summary-icon" alt="" hidden>
+        <strong class="picture-temperature" id="picture-temperature" aria-label="Поточна температура">—</strong>
         <div class="alert-summary-text">
           <span id="alert-summary-label">Повітряна тривога</span>
           <span id="alert-summary">Дані недоступні</span>
@@ -313,9 +326,11 @@
       <section class="alert-card" id="alert" data-state="unknown" aria-labelledby="alert-heading">
         <img class="alert-icon" id="alert-type-icon" alt="" hidden>
         <div class="alert-status" id="alert-heading">Тип невідомий</div>
-        <div class="alert-region" id="alert-region">м. Київ · демо</div>
+        <div class="alert-region" id="alert-region">м. Київ</div>
       </section>
     </div>
+
+    <div class="display-picture" id="display-picture" hidden></div>
 
     <section class="forecast-card" aria-labelledby="forecast-heading">
       <h2 class="forecast-heading" id="forecast-heading">
@@ -502,6 +517,7 @@
     function showWeather(data) {
       const current = data?.current;
       text(".temperature", degrees(current?.temperature_2m));
+      text("#picture-temperature", degrees(current?.temperature_2m));
       text(".feels", `Відчувається як ${degrees(current?.apparent_temperature)}`);
       text(".condition", showIcon(document.querySelector(".weather-icon"), current));
       const direction = Number.isFinite(current?.wind_direction_10m)
@@ -541,9 +557,9 @@
     async function refreshAlert() {
       try {
         const data = await readFeed("alert");
-        showAlert(data.state, "м. Київ", data.updatedAt, data.type);
+        showAlert(data.state, alertRegion, data.updatedAt, data.type);
       } catch {
-        showAlert("unknown", "м. Київ");
+        showAlert("unknown", alertRegion);
       }
       window.setTimeout(refreshAlert, 60000);
     }
@@ -571,6 +587,7 @@
     }
 
     const display = document.querySelector(".display");
+    let alertRegion = "м. Київ";
     let batteryRequest;
     let batteryTimer;
     const batteryNumber = new Intl.NumberFormat("uk-UA", { maximumFractionDigits: 1 });
@@ -613,12 +630,12 @@
 
     const preview = new URLSearchParams(window.location.search).get("alert");
     if (alertStates.has(preview) || window.location.protocol === "file:") {
-      showAlert(alertStates.has(preview) ? preview : "clear", "м. Київ · демо");
+      showAlert(alertStates.has(preview) ? preview : "clear", `${alertRegion} · демо`);
     } else {
       text("#weather-source", "Open-Meteo");
       text("#alert-source", "Tryvoha.online");
       showWeather(null);
-      showAlert("unknown", "м. Київ");
+      showAlert("unknown", alertRegion);
       refreshWeather();
       refreshAlert();
     }
@@ -626,11 +643,15 @@
     updateClock();
     if (window.location.protocol !== "file:") {
       refreshReminders();
-      readFeed("display").then(({ remindersUrl }) => {
+      readFeed("display").then(({ remindersUrl, alertRegion: region }) => {
         const address = new URL(remindersUrl);
         const link = document.querySelector("#reminders-address");
         link.href = address.href;
         link.textContent = address.host + address.pathname;
+        if (region?.name) {
+          alertRegion = region.name;
+          text("#alert-region", preview ? alertRegion + " · демо" : alertRegion);
+        }
       }).catch(() => {});
     }
     window.setInterval(updateClock, 1000);

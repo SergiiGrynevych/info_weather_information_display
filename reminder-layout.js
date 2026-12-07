@@ -10,13 +10,17 @@
   const switches = [
     ["battery-enabled", "Підключити зчитування батареї"],
     ["battery-visible", "Показувати батарею на дисплеї"],
-    ["dark-theme", "Чорна тема дисплея"]
+    ["dark-theme", "Чорна тема дисплея"],
+    ["picture-enabled", "Показувати картинку на дисплеї"]
   ];
   const switchValues = {};
   let pending = {};
   let sending = false;
   let revision = 0;
   let timer;
+  let pictureRevision;
+  let requestedPicture;
+  const picturePanel = document.querySelector("#display-picture");
 
   // All values in this markup come from the static field definitions above.
   panel.innerHTML = fields.map(([id, label, min, max, step, value]) => `
@@ -27,6 +31,34 @@
     <label class="layout-switch"><input type="checkbox" id="${id}"> ${label}</label>
   `).join("") + '<button type="button">Скинути розміри</button><span class="layout-status" role="status"></span>';
   const status = panel.querySelector(".layout-status");
+
+  function updatePicture() {
+    if (!picturePanel) return;
+    const revision = switchValues["picture-enabled"] ? pictureRevision : null;
+    if (revision === requestedPicture) return;
+    requestedPicture = revision;
+    if (!revision) {
+      display.classList.remove("with-picture");
+      picturePanel.hidden = true;
+      picturePanel.replaceChildren();
+      return;
+    }
+    const picture = new Image();
+    picture.alt = "Зображення для дисплея";
+    picture.onload = () => {
+      if (requestedPicture !== revision) return;
+      picturePanel.replaceChildren(picture);
+      picturePanel.hidden = false;
+      display.classList.add("with-picture");
+    };
+    picture.onerror = () => {
+      if (requestedPicture !== revision) return;
+      display.classList.remove("with-picture");
+      picturePanel.hidden = true;
+      picturePanel.replaceChildren();
+    };
+    picture.src = "/api/display-picture?v=" + encodeURIComponent(revision);
+  }
 
   function apply(layout) {
     for (const [id, , , , , , unit] of fields) {
@@ -41,8 +73,11 @@
       switchValues[id] = layout[id];
       panel.querySelector("#" + id).checked = layout[id];
     }
+    if ("pictureRevision" in layout) pictureRevision = layout.pictureRevision;
+    updatePicture();
     if (display) {
-      display.classList.toggle("dark-theme", Boolean(switchValues["dark-theme"]));
+      const dark = Boolean(switchValues["dark-theme"]);
+      display.classList.toggle("dark-theme", dark);
       const visible = Boolean(switchValues["battery-enabled"] && switchValues["battery-visible"]);
       const changed = display.classList.contains("with-battery") !== visible;
       display.classList.toggle("with-battery", visible);
