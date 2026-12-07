@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Нагадування</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 24px 16px; font: 16px Arial, sans-serif; color: #000; background: #fff; }
+    main { max-width: 520px; margin: auto; }
+    a { color: inherit; }
+    form { display: grid; gap: 8px; }
+    input, button { min-height: 44px; padding: 8px 12px; border: 1px solid #000; font: inherit; }
+    button { background: #000; color: #fff; cursor: pointer; }
+    button:disabled { opacity: .5; }
+    ul { padding: 0; list-style: none; }
+    li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid; }
+    li span { min-width: 0; overflow-wrap: anywhere; }
+    li button { flex: 0 0 auto; color: #000; background: #fff; }
+    #reminders-controls { display: grid; gap: 8px; margin: 12px 0; }
+    #reminders-controls label { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px; }
+    #reminders-controls input { width: 100%; padding: 0; accent-color: #000; }
+    #reminders-controls .layout-switch { justify-content: start; flex-wrap: nowrap; align-items: center; }
+    #reminders-controls .layout-switch input { width: 22px; min-height: 22px; flex-shrink: 0; }
+  </style>
+</head>
+<body>
+  <main>
+    <a href="/">← До дисплея</a>
+    <h1>Нагадування</h1>
+    <details>
+      <summary>Вигляд нагадувань на дисплеї</summary>
+      <div id="reminders-controls"></div>
+    </details>
+    <form id="form">
+      <label for="message">Текст нагадування</label>
+      <input id="message" maxlength="100" required>
+      <button type="submit">Додати</button>
+      <button type="button" id="cancel-edit" hidden>Скасувати редагування</button>
+    </form>
+    <p id="status" role="status"></p>
+    <ul id="items"></ul>
+  </main>
+  <script>
+    const form = document.querySelector("#form");
+    const message = document.querySelector("#message");
+    const status = document.querySelector("#status");
+    const items = document.querySelector("#items");
+    const submit = form.querySelector('[type="submit"]');
+    const cancelEdit = document.querySelector("#cancel-edit");
+    let editingId = null;
+
+    function setEditing(id = null, text = "") {
+      editingId = id;
+      message.value = text;
+      submit.textContent = id === null ? "Додати" : "Зберегти";
+      cancelEdit.hidden = id === null;
+      if (id !== null) message.focus();
+    }
+    cancelEdit.addEventListener("click", () => setEditing());
+
+    async function load(path = "", options) {
+      const response = await fetch("/api/reminders" + path, {
+        signal: AbortSignal.timeout(8000),
+        ...options
+      });
+      if (!response.ok) throw new Error("Request failed");
+      const reminders = await response.json();
+      const rows = reminders.map(({ id, text }) => {
+        const row = document.createElement("li");
+        const label = document.createElement("span");
+        label.textContent = text;
+        const edit = document.createElement("button");
+        edit.textContent = "Змінити";
+        edit.addEventListener("click", () => setEditing(id, text));
+        const button = document.createElement("button");
+        button.textContent = "Видалити";
+        button.addEventListener("click", async () => {
+          button.disabled = true;
+          try {
+            await load("/" + id, { method: "DELETE" });
+            if (editingId === id) setEditing();
+          } catch {
+            status.textContent = "Не вдалося видалити нагадування";
+            button.disabled = false;
+          }
+        });
+        row.append(label, edit, button);
+        return row;
+      });
+      items.replaceChildren(...rows);
+      status.textContent = reminders.length ? "" : "Нагадувань немає";
+    }
+
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      const text = message.value.trim();
+      if (!text) return;
+      const id = editingId;
+      submit.disabled = true;
+      try {
+        await load(id === null ? "" : "/" + id, {
+          method: id === null ? "POST" : "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text })
+        });
+        if (editingId === id) setEditing();
+      } catch {
+        status.textContent = "Не вдалося зберегти нагадування";
+      } finally {
+        submit.disabled = false;
+      }
+    });
+
+    load().catch(() => { status.textContent = "Нагадування недоступні"; });
+  </script>
+  <script src="/reminder-layout.js"></script>
+</body>
+</html>

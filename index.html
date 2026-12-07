@@ -1,0 +1,640 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#000">
+  <title>Погода та безпека — віджет</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --paper: #fff;
+      --ink: #000;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      min-height: 100vh;
+      margin: 0;
+      display: grid;
+      place-items: center;
+      background: var(--ink);
+      color: var(--ink);
+      font-family: Arial, Helvetica, sans-serif;
+    }
+
+    .display {
+      --reminders-width: 27.5%;
+      width: min(100vw, 800px);
+      height: min(100vh, 480px);
+      min-height: 430px;
+      padding: 8px;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, var(--reminders-width));
+      grid-template-rows: minmax(0, 1fr) minmax(0, 2.45fr) minmax(0, 2fr) minmax(0, .42fr);
+      grid-template-areas:
+        "header reminders"
+        "current reminders"
+        "forecast reminders"
+        "footer footer";
+      gap: 5px;
+      overflow: hidden;
+      background: var(--paper);
+    }
+    .display.dark-theme {
+      color-scheme: dark;
+      --paper: #000;
+      --ink: #fff;
+      color: var(--ink);
+    }
+    .display svg [fill="white"] { fill: var(--paper); }
+    .display.dark-theme .alert-summary-icon,
+    .display.dark-theme .alert-card img.alert-icon { filter: invert(1); }
+    .display.with-battery {
+      grid-template-rows: minmax(0, 1fr) minmax(0, 2.45fr) minmax(0, 2fr) 45px minmax(0, .42fr);
+      grid-template-areas:
+        "header reminders"
+        "current reminders"
+        "forecast reminders"
+        "battery reminders"
+        "footer footer";
+    }
+
+    .topbar, .weather-card, .alert-card, .reminders-card, .forecast-card, .footer {
+      min-width: 0;
+      background: var(--paper);
+      border: 2px solid var(--ink);
+      border-radius: 0;
+    }
+
+    .topbar {
+      grid-area: header;
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) minmax(0, 27%);
+      align-items: center;
+      gap: 8px;
+      padding: 4px 10px;
+    }
+
+    .clock {
+      font-size: clamp(35px, 6.5vw, 52px);
+      font-weight: 800;
+      line-height: .9;
+      letter-spacing: -.06em;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .date-block { display: flex; align-items: center; gap: 10px; }
+    .date-block { min-width: 0; padding-left: 8px; border-left: 2px solid var(--ink); }
+    .date-text { font-size: clamp(11px, 1.8vw, 14px); font-weight: 700; }
+    .alert-summary { display: flex; align-items: center; justify-content: end; gap: 5px; font-size: clamp(10px, 1.55vw, 12px); font-weight: 700; text-align: right; }
+    .alert-summary-text { display: grid; gap: 3px; }
+    .alert-summary-icon { width: clamp(20px, 4vw, 32px); flex-shrink: 0; }
+    .top-icon { width: 22px; height: 22px; flex: 0 0 auto; }
+
+    .upper-grid { grid-area: current; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 5px; }
+    .weather-card, .alert-card, .reminders-card { padding: 8px 10px; }
+    .weather-card { display: flex; flex-direction: column; container-type: inline-size; }
+    .weather-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .city { display: flex; align-items: center; gap: 7px; font-size: clamp(21px, 4vw, 32px); font-weight: 800; }
+    .city svg { width: 24px; height: 29px; }
+    .chip { font-size: clamp(11px, 2vw, 17px); font-weight: 700; white-space: nowrap; }
+
+    .weather-content { min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-items: start; margin-top: 8px; }
+    .current-weather { min-width: 0; display: grid; grid-template-columns: 43px minmax(0, 1fr); align-items: center; column-gap: 4px; }
+    .weather-icon { width: 41px; height: 41px; }
+    .temperature { font-size: clamp(24px, 5vw, 40px); font-weight: 800; line-height: .92; letter-spacing: -.06em; white-space: nowrap; }
+    .feels { grid-column: 1 / -1; margin-top: 3px; font-size: 11px; font-weight: 700; }
+    .condition { grid-column: 1 / -1; margin-top: 5px; font-size: clamp(11px, 2.2vw, 17px); font-weight: 700; }
+
+    .weather-details { margin-left: 6px; padding-left: 6px; border-left: 1px solid currentColor; display: grid; gap: 6px; }
+    .detail { display: flex; align-items: center; gap: 4px; font-size: clamp(10px, 1.55vw, 12px); white-space: nowrap; }
+    .detail svg { width: 17px; height: 17px; flex: 0 0 auto; }
+    .detail strong { font-weight: 700; }
+
+    .alert-card { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+    .alert-icon { width: 62px; height: 62px; flex-shrink: 0; }
+    .alert-status { margin-top: 6px; font-size: clamp(20px, 3.7vw, 30px); font-weight: 800; line-height: 1.05; }
+    .alert-region { margin-top: 8px; font-size: 13px; }
+    .alert-card:is([data-state="active"], [data-state="warning"], [data-state="partial"], [data-state="other"]) { background: var(--ink); color: var(--paper); }
+    .alert-card[data-state="unknown"] { border-style: dashed; }
+    .alert-icon[hidden] { display: none; }
+    .alert-card:is([data-state="active"], [data-state="warning"], [data-state="partial"], [data-state="other"]) img.alert-icon { filter: invert(1); }
+    .display.dark-theme .alert-card:is([data-state="active"], [data-state="warning"], [data-state="partial"], [data-state="other"]) img.alert-icon { filter: none; }
+    .alert-status, #alert-summary { overflow-wrap: anywhere; }
+    .reminders-card { grid-area: reminders; position: relative; min-height: 0; overflow: auto; }
+    .reminders-heading { margin: 0 0 8px; font-size: var(--reminders-heading-size, clamp(14px, 2.4vw, 20px)); overflow-wrap: anywhere; }
+    .reminders-heading a { color: inherit; }
+    .reminders-header { display: flex; align-items: start; justify-content: space-between; gap: 4px; }
+    .reminders-settings summary { cursor: pointer; list-style: none; }
+    .reminders-settings summary::-webkit-details-marker { display: none; }
+    .reminders-settings summary svg { display: block; width: 24px; height: 24px; }
+    .reminders-controls { display: grid; gap: 7px; margin-bottom: 8px; padding: 6px; border: 1px solid; font-size: 11px; }
+    .reminders-controls[hidden] { display: none; }
+    .reminders-controls label { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 3px; }
+    .reminders-controls input { width: 100%; margin: 0; accent-color: var(--ink); }
+    .reminders-controls .layout-switch { justify-content: start; flex-wrap: nowrap; align-items: center; }
+    .reminders-controls .layout-switch input { width: auto; flex-shrink: 0; }
+    .reminders-controls button { justify-self: start; padding: 3px 6px; background: var(--paper); border: 1px solid; color: inherit; font: inherit; cursor: pointer; }
+    .reminder-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+    .reminder-list li { border-top: 1px solid; padding-top: 5px; font-size: var(--reminders-text-size, 14px); font-weight: 700; }
+    .reminder-list li span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+    .reminder-note { margin: 6px 0 0; font-size: 12px; }
+
+    @container (min-width: 285px) {
+      .weather-content {
+        flex: 1;
+        grid-template-columns: minmax(0, 1.1fr) minmax(max-content, 1fr);
+        align-items: center;
+        margin-top: 4px;
+      }
+      .current-weather { grid-template-columns: 49px minmax(0, 1fr); column-gap: 5px; }
+      .weather-icon { width: 46px; height: 46px; }
+      .temperature { font-size: clamp(38px, 15cqw, 52px); }
+      .feels { font-size: 12px; }
+      .weather-details { gap: 8px; }
+      .detail { font-size: 13px; }
+    }
+
+    @container (max-width: 250px) {
+      .current-weather { grid-template-columns: 28px minmax(0, 1fr); }
+      .weather-icon { width: 26px; height: 26px; }
+      .temperature { font-size: clamp(20px, 12cqw, 30px); }
+      .feels { font-size: 10px; }
+      .weather-details { margin-left: 4px; padding-left: 4px; gap: 4px; }
+      .detail { gap: 3px; font-size: 10px; }
+      .detail svg { width: 14px; height: 14px; }
+    }
+
+    @container (max-width: 195px) {
+      .current-weather { grid-template-columns: minmax(0, 1fr); }
+      .current-weather .weather-icon { display: none; }
+      .detail svg { width: 11px; height: 11px; }
+    }
+
+    @media (min-width: 521px) and (max-width: 680px) {
+      .chip { display: none; }
+    }
+
+    .forecast-card { grid-area: forecast; min-height: 0; padding: 5px 10px 7px; display: flex; flex-direction: column; }
+    .forecast-heading { display: flex; align-items: center; gap: 7px; margin: 0 3px 4px; font-size: clamp(14px, 2.6vw, 22px); font-weight: 800; }
+    .forecast-heading svg { width: 22px; height: 22px; }
+    .forecast { min-height: 0; flex: 1; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); }
+    .forecast-hour { display: flex; flex-direction: column; align-items: center; justify-content: space-evenly; border-left: 1px solid currentColor; }
+    .forecast-hour:first-child { border-left: 0; }
+    .hour { font-size: clamp(11px, 2.1vw, 17px); font-weight: 700; }
+    .hour-icon { width: 35px; height: 35px; }
+    .hour-temp { font-size: clamp(14px, 2.5vw, 21px); font-weight: 800; }
+    .battery-strip { grid-area: battery; min-width: 0; border: 2px solid; font-size: clamp(9px, 1.45vw, 12px); white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .battery-strip[hidden] { display: none; }
+    .battery-strip table { width: 100%; height: 100%; table-layout: fixed; border-collapse: collapse; text-align: center; }
+    .battery-strip th, .battery-strip td { padding: 1px 3px; border-left: 1px solid currentColor; overflow: hidden; text-overflow: ellipsis; }
+    .battery-strip col:nth-child(1) { width: 16%; }
+    .battery-strip col:nth-child(2) { width: 28%; }
+    .battery-strip col:nth-child(3), .battery-strip col:nth-child(4) { width: 17%; }
+    .battery-strip col:nth-child(5) { width: 22%; }
+    .battery-strip :is(th, td):first-child { border-left: 0; }
+    .battery-strip th { border-bottom: 1px solid currentColor; }
+    .battery-strip td { font-weight: 700; }
+    .battery-charge { display: inline-flex; align-items: center; gap: 4px; vertical-align: middle; }
+    .battery-charge svg { width: 18px; height: 14px; flex-shrink: 0; }
+
+    .footer {
+      grid-area: footer;
+      padding: 3px 10px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--ink);
+      color: var(--paper);
+      font-size: clamp(8px, 1.6vw, 12px);
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .footer-item { overflow: hidden; text-overflow: ellipsis; }
+    .reminders-address { margin-left: auto; color: inherit; }
+    .refresh-icon { width: 21px; height: 21px; flex: 0 0 auto; }
+
+    @media (max-width: 520px) {
+      .display {
+        min-height: 100vh;
+        height: auto;
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: 68px auto 180px auto auto;
+        grid-template-areas: "header" "current" "forecast" "reminders" "footer";
+        overflow: auto;
+      }
+      .display.with-battery {
+        grid-template-rows: 68px auto 180px 45px auto auto;
+        grid-template-areas: "header" "current" "forecast" "battery" "reminders" "footer";
+      }
+      .topbar { gap: 8px; padding: 5px 9px; }
+      .clock { font-size: 40px; }
+      .date-block { padding-left: 8px; }
+      .top-icon { width: 22px; height: 22px; }
+      .date-block .top-icon { display: none; }
+      .upper-grid { grid-template-columns: 1fr; grid-template-rows: auto auto; }
+      .weather-card { min-height: 160px; }
+      .alert-card { min-height: 160px; }
+      .forecast { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .forecast-hour:nth-child(5) { border-left: 0; }
+      .footer { min-height: 36px; flex-wrap: wrap; justify-content: center; white-space: normal; text-align: center; }
+      .footer-item { max-width: 42%; }
+      .reminders-address { margin-left: 0; max-width: 100%; }
+    }
+
+    @media (max-height: 440px) and (min-width: 521px) {
+      .display { min-height: 0; }
+      .weather-card, .alert-card { padding-top: 5px; padding-bottom: 5px; }
+      .alert-icon { width: 48px; height: 48px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="display" aria-label="Віджет погоди, годинника та повітряних тривог">
+    <header class="topbar">
+      <time class="clock" id="clock" aria-label="Поточний час">14:27</time>
+      <div class="date-block">
+        <svg class="top-icon" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
+          <rect x="4" y="7" width="24" height="21" rx="2"></rect><path d="M10 3v8m12-8v8M4 13h24"></path>
+        </svg>
+        <time class="date-text" id="date">Середа, 29 січня 2025</time>
+      </div>
+      <div class="alert-summary">
+        <img class="alert-summary-icon" id="alert-summary-icon" alt="" hidden>
+        <div class="alert-summary-text">
+          <span id="alert-summary-label">Повітряна тривога</span>
+          <span id="alert-summary">Дані недоступні</span>
+        </div>
+      </div>
+    </header>
+
+    <div class="upper-grid">
+      <section class="weather-card" aria-labelledby="weather-heading">
+        <div class="weather-heading">
+          <div class="city" id="weather-heading">
+            <svg viewBox="0 0 24 30" fill="currentColor" aria-hidden="true"><path d="M12 0C5.4 0 0 5.4 0 12c0 8.3 12 18 12 18s12-9.7 12-18C24 5.4 18.6 0 12 0Zm0 16.5a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9Z"/></svg>
+            Київ
+          </div>
+          <span class="chip">Поточна погода</span>
+        </div>
+        <div class="weather-content">
+          <div class="current-weather">
+            <svg class="weather-icon" viewBox="0 0 72 72" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-label="Мінлива хмарність">
+              <circle cx="45" cy="24" r="13"></circle><path d="M45 3v7m0 28v5m21-19h-7M31 10l5 5m18 18 5 5M29 36H15a12 12 0 0 0 0 24h38a10 10 0 0 0 2-20 15 15 0 0 0-26 0Z" fill="white"></path>
+            </svg>
+            <div class="temperature">+3°C</div>
+            <div class="feels">Відчувається як +1°C</div>
+            <div class="condition">Мінлива хмарність</div>
+          </div>
+          <div class="weather-details">
+            <div class="detail">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 2S4 11 4 15a8 8 0 0 0 16 0c0-4-8-13-8-13Z"></path></svg>
+              <span>Вологість: <strong>78%</strong></span>
+            </div>
+            <div class="detail">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 8h13a3 3 0 1 0-3-3M1 12h18a3 3 0 1 1-3 3M4 16h8a3 3 0 1 1-3 3"></path></svg>
+              <span>Вітер: <strong>4 м/с, ПнЗх</strong></span>
+            </div>
+            <div class="detail">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 6v6l4 2"></path></svg>
+              <span>Тиск: <strong>1018 гПа</strong></span>
+            </div>
+            <div class="detail">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 19h12a4 4 0 0 0 0-8 6 6 0 0 0-11-1 5 5 0 0 0-1 9Z"></path></svg>
+              <span>Хмарність: <strong>65%</strong></span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="alert-card" id="alert" data-state="unknown" aria-labelledby="alert-heading">
+        <img class="alert-icon" id="alert-type-icon" alt="" hidden>
+        <div class="alert-status" id="alert-heading">Тип невідомий</div>
+        <div class="alert-region" id="alert-region">м. Київ · демо</div>
+      </section>
+    </div>
+
+    <section class="forecast-card" aria-labelledby="forecast-heading">
+      <h2 class="forecast-heading" id="forecast-heading">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 6v6l4 2"></path></svg>
+        Прогноз на сьогодні
+      </h2>
+      <div class="forecast">
+        <div class="forecast-hour"><span class="hour">00:00</span><svg class="hour-icon" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.3" aria-hidden="true"><path d="M7 32h25a6 6 0 0 0 0-12 9 9 0 0 0-17-2 7 7 0 0 0-8 14Z"></path></svg><span class="hour-temp">−2°C</span></div>
+        <div class="forecast-hour"><span class="hour">03:00</span><svg class="hour-icon" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.3" aria-hidden="true"><path d="M7 32h25a6 6 0 0 0 0-12 9 9 0 0 0-17-2 7 7 0 0 0-8 14Z"></path></svg><span class="hour-temp">−3°C</span></div>
+        <div class="forecast-hour"><span class="hour">06:00</span><svg class="hour-icon" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.3" aria-hidden="true"><path d="M7 32h25a6 6 0 0 0 0-12 9 9 0 0 0-17-2 7 7 0 0 0-8 14Z"></path></svg><span class="hour-temp">−3°C</span></div>
+        <div class="forecast-hour"><span class="hour">09:00</span><svg class="hour-icon" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.3" aria-hidden="true"><path d="M7 32h25a6 6 0 0 0 0-12 9 9 0 0 0-17-2 7 7 0 0 0-8 14Z"></path></svg><span class="hour-temp">0°C</span></div>
+        <div class="forecast-hour"><span class="hour">12:00</span><svg class="hour-icon" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.3" aria-hidden="true"><circle cx="26" cy="13" r="7"></circle><path d="M26 2v4m0 14v4m11-11h-4M7 34h24a6 6 0 0 0 0-12 9 9 0 0 0-17-2 7 7 0 0 0-7 14Z" fill="white"></path></svg><span class="hour-temp">+2°C</span></div>
+        <div class="forecast-hour"><span class="hour">15:00</span><svg class="hour-icon" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.3" aria-hidden="true"><circle cx="26" cy="13" r="7"></circle><path d="M26 2v4m0 14v4m11-11h-4M7 34h24a6 6 0 0 0 0-12 9 9 0 0 0-17-2 7 7 0 0 0-7 14Z" fill="white"></path></svg><span class="hour-temp">+3°C</span></div>
+        <div class="forecast-hour"><span class="hour">18:00</span><svg class="hour-icon" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.3" aria-hidden="true"><path d="M7 32h25a6 6 0 0 0 0-12 9 9 0 0 0-17-2 7 7 0 0 0-8 14Z"></path></svg><span class="hour-temp">+2°C</span></div>
+        <div class="forecast-hour"><span class="hour">21:00</span><svg class="hour-icon" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.3" aria-hidden="true"><path d="M7 32h25a6 6 0 0 0 0-12 9 9 0 0 0-17-2 7 7 0 0 0-8 14Z"></path></svg><span class="hour-temp">+1°C</span></div>
+      </div>
+    </section>
+
+    <section class="battery-strip" id="battery-strip" aria-label="Стан батареї" hidden>
+      <table aria-label="Показники батареї">
+        <colgroup><col><col><col><col><col></colgroup>
+        <thead>
+          <tr>
+            <th scope="col">Заряд</th>
+            <th scope="col">Стан батареї</th>
+            <th scope="col">Напруга</th>
+            <th scope="col">Струм</th>
+            <th scope="col">Потужність</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>
+              <span class="battery-charge">
+                <svg viewBox="0 0 24 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                  <rect x="1" y="3" width="19" height="10" rx="1"></rect><path d="M23 6v4"></path>
+                </svg>
+                <span id="battery-level">—</span>
+              </span>
+            </td>
+            <td id="battery-state">—</td>
+            <td id="battery-voltage">— В</td>
+            <td id="battery-current">— А</td>
+            <td id="battery-power">— Вт</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="reminders-card" aria-labelledby="reminders-heading">
+      <div class="reminders-header">
+        <h2 class="reminders-heading" id="reminders-heading"><a href="/reminders">Нагадування</a></h2>
+        <details class="reminders-settings">
+          <summary aria-label="Налаштування нагадувань" title="Налаштування нагадувань" aria-controls="reminders-controls">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+              <path d="M3 6h18M3 12h18M3 18h18"></path>
+              <g fill="white"><circle cx="8" cy="6" r="2"></circle><circle cx="16" cy="12" r="2"></circle><circle cx="10" cy="18" r="2"></circle></g>
+            </svg>
+          </summary>
+        </details>
+      </div>
+      <div class="reminders-controls" id="reminders-controls" hidden></div>
+      <ul class="reminder-list" id="reminder-list"></ul>
+      <p class="reminder-note" id="reminder-note">Нагадувань немає</p>
+    </section>
+
+    <footer class="footer">
+      <svg class="refresh-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5"></path><path d="M5.5 9A7 7 0 0 1 18 6l2 6M4 12l2 6a7 7 0 0 0 12.5-3"></path></svg>
+      <span class="footer-item"><span id="weather-source">Демо-дані</span> · <time id="weather-updated">14:20</time></span>
+      <span aria-hidden="true">|</span>
+      <span class="footer-item"><span id="alert-source">Тривога</span> · <time id="alert-updated">14:27</time></span>
+      <a class="footer-item reminders-address" id="reminders-address" href="/reminders">/reminders</a>
+    </footer>
+  </main>
+  <script>
+    const timeZone = "Europe/Kyiv";
+    const timeFormatter = new Intl.DateTimeFormat("uk-UA", {
+      timeZone,
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false
+    });
+    const dateFormatter = new Intl.DateTimeFormat("uk-UA", {
+      timeZone,
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+      year: "numeric"
+    });
+
+    function updateClock() {
+      const now = new Date();
+      const clock = document.querySelector("#clock");
+      const formattedTime = timeFormatter.format(now);
+      if (clock.textContent !== formattedTime) clock.textContent = formattedTime;
+      const formattedDate = dateFormatter.format(now).replace(/\s+р\.$/u, "\u00a0р.");
+      const date = document.querySelector("#date");
+      const displayDate =
+        formattedDate.charAt(0).toLocaleUpperCase("uk-UA") + formattedDate.slice(1);
+      if (date.textContent !== displayDate) date.textContent = displayDate;
+    }
+
+    const alertStates = new Map([
+      ["clear", { type: "Небо чисте", icon: "clear" }],
+      ["active", { type: "Ракетна загроза або загальна тривога", icon: "rocket" }],
+      ["warning", { type: "Загроза БпЛА", icon: "drone" }],
+      ["partial", { type: "Часткова тривога", icon: "unknown" }],
+      ["other", { type: "Невідомий тип тривоги", icon: "unknown" }],
+      ["unknown", { type: "Дані недоступні", icon: "unknown" }]
+    ]);
+
+    const text = (selector, value) => {
+      const node = document.querySelector(selector);
+      if (node.textContent !== value) node.textContent = value;
+    };
+
+    function showAlert(state, region, updatedAt, reportedType) {
+      if (!alertStates.has(state)) state = "unknown";
+      document.querySelector("#alert").dataset.state = state;
+      const { type, icon } = alertStates.get(state);
+      const label = state === "other" && reportedType ? reportedType : type;
+      for (const id of ["alert-summary-icon", "alert-type-icon"]) {
+        const image = document.getElementById(id);
+        const source = `icons/${icon}.svg`;
+        if (image.getAttribute("src") !== source) image.setAttribute("src", source);
+        image.hidden = false;
+      }
+      document.getElementById("alert-summary-label").hidden = state === "clear";
+      text("#alert-summary", label);
+      text("#alert-heading", label);
+      text("#alert-region", region);
+      text("#alert-updated", updatedAt ? timeFormatter.format(new Date(updatedAt)) : "—");
+    }
+
+    const conditions = [
+      [[0], "Ясно", "clear"],
+      [[1, 2], "Мінлива хмарність", "mixed"],
+      [[3], "Хмарно", "cloud"],
+      [[45, 48], "Туман", "fog"],
+      [[51, 53, 55, 56, 57], "Мряка", "rain"],
+      [[61, 63, 65, 66, 67, 80, 81, 82], "Дощ", "rain"],
+      [[71, 73, 75, 77, 85, 86], "Сніг", "snow"],
+      [[95, 96, 99], "Гроза", "storm"]
+    ];
+    const cloud = "M16 29h20a6 6 0 0 0 0-12 8 8 0 0 0-15-2 7 7 0 0 0-5 14Z";
+    const sun = "M16 6V2m0 28v-4M6 16H2m28 0h-4M6 6l3 3m14 14 3 3M9 23l-3 3M26 6l-3 3M23 16a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z";
+    const moon = "M22 7a11 11 0 1 0 9 17A12 12 0 0 1 22 7Z";
+    const icons = {
+      cloud,
+      fog: cloud + "M10 34h26m-24 5h20",
+      rain: cloud + "M17 34l-2 5m10-5-2 5m10-5-2 5",
+      snow: cloud + "M17 34v4m8-4v4m8-4v4",
+      storm: cloud + "M25 30l-5 6h6l-4 7"
+    };
+    const degrees = value => Number.isFinite(value) ? `${Math.round(value)}°C` : "—";
+    const measure = (value, unit) => Number.isFinite(value) ? `${Math.round(value)}${unit}` : "—";
+
+    function showIcon(svg, weather) {
+      const [, label, kind] = conditions.find(([codes]) => codes.includes(weather?.weather_code))
+        || [null, "Дані недоступні", null];
+      const sky = weather?.is_day === 0 ? moon : sun;
+      const path = kind === "clear" ? sky : kind === "mixed" ? sky + cloud : icons[kind];
+      const signature = path || "";
+      if (svg.dataset.path !== signature) {
+        svg.dataset.path = signature;
+        svg.setAttribute("viewBox", "0 0 46 46");
+        svg.replaceChildren();
+        if (path) {
+          const element = document.createElementNS("http://www.w3.org/2000/svg", "path");
+          element.setAttribute("d", path);
+          svg.append(element);
+        }
+      }
+      svg.setAttribute("role", "img");
+      svg.setAttribute("aria-label", label);
+      svg.removeAttribute("aria-hidden");
+      return label;
+    }
+
+    const forecastSlots = document.querySelectorAll(".forecast-hour");
+    const detailValues = document.querySelectorAll(".weather-details strong");
+    const localDate = new Intl.DateTimeFormat("sv-SE", { timeZone });
+
+    function showWeather(data) {
+      const current = data?.current;
+      text(".temperature", degrees(current?.temperature_2m));
+      text(".feels", `Відчувається як ${degrees(current?.apparent_temperature)}`);
+      text(".condition", showIcon(document.querySelector(".weather-icon"), current));
+      const direction = Number.isFinite(current?.wind_direction_10m)
+        ? ["Пн", "ПнСх", "Сх", "ПдСх", "Пд", "ПдЗх", "Зх", "ПнЗх"][Math.round(current.wind_direction_10m / 45) % 8]
+        : "";
+      const wind = measure(current?.wind_speed_10m, " м/с");
+      detailValues[0].textContent = measure(current?.relative_humidity_2m, "%");
+      detailValues[1].textContent = wind !== "—" && direction ? `${wind}, ${direction}` : wind;
+      detailValues[2].textContent = measure(current?.pressure_msl, " гПа");
+      detailValues[3].textContent = measure(current?.cloud_cover, "%");
+      const today = localDate.format(new Date());
+      forecastSlots.forEach((slot, index) => {
+        const entry = data?.forecast?.[index];
+        const hour = entry?.time?.startsWith(today + "T") ? entry : null;
+        slot.querySelector(".hour").textContent = `${String(index * 3).padStart(2, "0")}:00`;
+        slot.querySelector(".hour-temp").textContent = degrees(hour?.temperature_2m);
+        showIcon(slot.querySelector("svg"), hour);
+      });
+      text("#weather-updated", data?.updatedAt ? timeFormatter.format(new Date(data.updatedAt)) : "—");
+    }
+
+    async function readFeed(name) {
+      const response = await fetch(`/api/${name}`, { signal: AbortSignal.timeout(12000) });
+      if (!response.ok) throw new Error("Feed unavailable");
+      return response.json();
+    }
+
+    async function refreshWeather() {
+      try {
+        showWeather(await readFeed("weather"));
+      } catch {
+        showWeather(null);
+      }
+      window.setTimeout(refreshWeather, 60000);
+    }
+
+    async function refreshAlert() {
+      try {
+        const data = await readFeed("alert");
+        showAlert(data.state, "м. Київ", data.updatedAt, data.type);
+      } catch {
+        showAlert("unknown", "м. Київ");
+      }
+      window.setTimeout(refreshAlert, 60000);
+    }
+
+    async function refreshReminders() {
+      try {
+        const data = await readFeed("reminders");
+        const list = document.querySelector("#reminder-list");
+        const signature = JSON.stringify(data.slice(0, 3));
+        if (list.dataset.items !== signature) {
+          list.dataset.items = signature;
+          list.replaceChildren(...data.slice(0, 3).map(({ text }) => {
+            const item = document.createElement("li");
+            const label = document.createElement("span");
+            label.textContent = text;
+            item.append(label);
+            return item;
+          }));
+        }
+        text("#reminder-note", !data.length ? "Нагадувань немає" : data.length > 3 ? `Ще ${data.length - 3}` : "");
+      } catch {
+        text("#reminder-note", "Нагадування недоступні");
+      }
+      window.setTimeout(refreshReminders, 5000);
+    }
+
+    const display = document.querySelector(".display");
+    let batteryRequest;
+    let batteryTimer;
+    const batteryNumber = new Intl.NumberFormat("uk-UA", { maximumFractionDigits: 1 });
+
+    function showBatteryStrip(data = {}) {
+      const { battery_level, voltage, current, power } = data;
+      const state = !Number.isFinite(current) ? "—" : current > 0 ? "Заряджається" : current < 0 ? "Розряджається" : "Очікує";
+      const reading = (value, unit) => `${Number.isFinite(value) ? batteryNumber.format(value) : "—"} ${unit}`;
+      text("#battery-level", Number.isFinite(battery_level) ? `${Math.round(battery_level)}%` : "—");
+      text("#battery-state", state);
+      text("#battery-voltage", reading(voltage, "В"));
+      text("#battery-current", reading(current, "А"));
+      text("#battery-power", reading(power, "Вт"));
+    }
+
+    async function refreshBatteryLevel() {
+      const request = new AbortController();
+      batteryRequest = request;
+      try {
+        const response = await fetch("/api/battery", {
+          signal: AbortSignal.any([request.signal, AbortSignal.timeout(25000)])
+        });
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        if (!request.signal.aborted) showBatteryStrip(data);
+      } catch {
+        if (!request.signal.aborted) showBatteryStrip();
+      } finally {
+        if (batteryRequest === request) batteryTimer = setTimeout(refreshBatteryLevel, 1000);
+      }
+    }
+
+    display.addEventListener("battery-visibility", () => {
+      clearTimeout(batteryTimer);
+      batteryRequest?.abort();
+      batteryRequest = null;
+      showBatteryStrip();
+      if (display.classList.contains("with-battery")) refreshBatteryLevel();
+    });
+
+    const preview = new URLSearchParams(window.location.search).get("alert");
+    if (alertStates.has(preview) || window.location.protocol === "file:") {
+      showAlert(alertStates.has(preview) ? preview : "clear", "м. Київ · демо");
+    } else {
+      text("#weather-source", "Open-Meteo");
+      text("#alert-source", "Tryvoha.online");
+      showWeather(null);
+      showAlert("unknown", "м. Київ");
+      refreshWeather();
+      refreshAlert();
+    }
+
+    updateClock();
+    if (window.location.protocol !== "file:") {
+      refreshReminders();
+      readFeed("display").then(({ remindersUrl }) => {
+        const address = new URL(remindersUrl);
+        const link = document.querySelector("#reminders-address");
+        link.href = address.href;
+        link.textContent = address.host + address.pathname;
+      }).catch(() => {});
+    }
+    window.setInterval(updateClock, 1000);
+  </script>
+<script src="/reminder-layout.js"></script>
+</body>
+</html>

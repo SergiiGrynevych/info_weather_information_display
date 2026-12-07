@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Батарея · MUST</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 16px; color: #000; background: #fff; font: 16px Arial, sans-serif; }
+    main { max-width: 768px; margin: auto; }
+    a { color: inherit; }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; margin: 16px 0 10px; }
+    h1 { margin: 0; font-size: clamp(26px, 6vw, 36px); }
+    header p { margin: 0; font-size: 14px; }
+    dl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 0; }
+    dl div { border: 2px solid; padding: 12px; }
+    dl .charge { grid-column: 1 / -1; }
+    dt { font-weight: 700; }
+    dd { margin: 5px 0 0; font-size: clamp(25px, 5vw, 38px); font-weight: 800; font-variant-numeric: tabular-nums; }
+    .charge dd { font-size: 58px; line-height: 1; }
+    @media (max-width: 540px) { dl { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  </style>
+</head>
+<body>
+  <main>
+    <a href="/">← До основного віджета</a>
+    <header>
+      <h1>Батарея MUST</h1>
+      <p id="battery-status" role="status">Очікування даних батареї</p>
+    </header>
+    <dl>
+      <div class="charge"><dt>Рівень заряду</dt><dd id="battery-charge" aria-label="Немає даних">—</dd></div>
+      <div><dt>Стан батареї</dt><dd id="battery-state" aria-label="Немає даних">—</dd></div>
+      <div><dt>Напруга, В</dt><dd id="battery-voltage" aria-label="Немає даних">—</dd></div>
+      <div><dt>Струм, А</dt><dd id="battery-current" aria-label="Немає даних">—</dd></div>
+      <div><dt>Потужність, Вт</dt><dd id="battery-power" aria-label="Немає даних">—</dd></div>
+    </dl>
+  </main>
+  <script>
+    const statusMessages = {
+      connecting: "Підключення до батареї…",
+      disabled: "Зчитування батареї вимкнено",
+      not_configured: "Джерело даних не налаштоване",
+      python_version: "Для Bluetooth потрібен Python 3.12 або новіший",
+      dependency_missing: "На сервері потрібна бібліотека aiobmsble",
+      not_found: "Батарею не знайдено через Bluetooth",
+      bluetooth_unavailable: "Bluetooth на сервері вимкнений або недоступний",
+      source_unavailable: "Дані батареї недоступні"
+    };
+    const number = new Intl.NumberFormat("uk-UA", { maximumFractionDigits: 2 });
+    const time = new Intl.DateTimeFormat("uk-UA", { hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: "Europe/Kyiv" });
+
+    function showBattery(data) {
+      const status = document.querySelector("#battery-status");
+      status.textContent = data.updatedAt
+        ? `Bluetooth · ${time.format(new Date(data.updatedAt))}`
+        : statusMessages[data.reason] || statusMessages.source_unavailable;
+      const current = data.current;
+      const state = !Number.isFinite(current) ? null : current > 0 ? "Заряджається" : current < 0 ? "Розряджається" : "Очікує";
+      for (const [id, value] of Object.entries({
+        charge: Number.isFinite(data.battery_level) ? number.format(data.battery_level) + "%" : null,
+        state,
+        voltage: data.voltage,
+        current,
+        power: data.power
+      })) {
+        const element = document.querySelector("#battery-" + id);
+        element.textContent = typeof value === "string" ? value : Number.isFinite(value) ? number.format(value) : "—";
+        if (element.textContent === "—") element.setAttribute("aria-label", "Немає даних");
+        else element.removeAttribute("aria-label");
+      }
+    }
+
+    async function refreshBattery() {
+      try {
+        const response = await fetch("/api/battery", { signal: AbortSignal.timeout(25000) });
+        if (!response.ok) throw new Error();
+        showBattery(await response.json());
+      } catch {
+        showBattery({ reason: "source_unavailable" });
+      }
+      setTimeout(refreshBattery, 1000);
+    }
+    refreshBattery();
+  </script>
+</body>
+</html>
