@@ -335,7 +335,7 @@
     <section class="forecast-card" aria-labelledby="forecast-heading">
       <h2 class="forecast-heading" id="forecast-heading">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 6v6l4 2"></path></svg>
-        Прогноз на сьогодні
+        <span id="forecast-label">Прогноз на сьогодні</span>
       </h2>
       <div class="forecast">
         <div class="forecast-hour"><span class="hour">00:00</span><svg class="hour-icon" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.3" aria-hidden="true"><path d="M7 32h25a6 6 0 0 0 0-12 9 9 0 0 0-17-2 7 7 0 0 0-8 14Z"></path></svg><span class="hour-temp">−2°C</span></div>
@@ -431,6 +431,7 @@
       const displayDate =
         formattedDate.charAt(0).toLocaleUpperCase("uk-UA") + formattedDate.slice(1);
       if (date.textContent !== displayDate) date.textContent = displayDate;
+      updateForecast(now, formattedTime);
     }
 
     const alertStates = new Map([
@@ -513,6 +514,30 @@
     const forecastSlots = document.querySelectorAll(".forecast-hour");
     const detailValues = document.querySelectorAll(".weather-details strong");
     const localDate = new Intl.DateTimeFormat("sv-SE", { timeZone });
+    let forecastEntries;
+    let displayedForecastDate;
+
+    function updateForecast(now, localTime) {
+      if (!forecastEntries) return;
+      const tomorrow = Number(localTime.slice(0, 2)) >= 21;
+      let targetDate = localDate.format(now);
+      if (tomorrow) {
+        const nextDate = new Date(targetDate + "T00:00:00Z");
+        nextDate.setUTCDate(nextDate.getUTCDate() + 1);
+        targetDate = nextDate.toISOString().slice(0, 10);
+      }
+      text("#forecast-label", tomorrow ? "Прогноз на завтра" : "Прогноз на сьогодні");
+      if (targetDate === displayedForecastDate) return;
+      displayedForecastDate = targetDate;
+      const hours = new Map(forecastEntries.map(entry => [entry.time, entry]));
+      forecastSlots.forEach((slot, index) => {
+        const time = `${String(index * 3).padStart(2, "0")}:00`;
+        const hour = hours.get(`${targetDate}T${time}`);
+        slot.querySelector(".hour").textContent = time;
+        slot.querySelector(".hour-temp").textContent = degrees(hour?.temperature_2m);
+        showIcon(slot.querySelector("svg"), hour);
+      });
+    }
 
     function showWeather(data) {
       const current = data?.current;
@@ -528,14 +553,10 @@
       detailValues[1].textContent = wind !== "—" && direction ? `${wind}, ${direction}` : wind;
       detailValues[2].textContent = measure(current?.pressure_msl, " гПа");
       detailValues[3].textContent = measure(current?.cloud_cover, "%");
-      const today = localDate.format(new Date());
-      forecastSlots.forEach((slot, index) => {
-        const entry = data?.forecast?.[index];
-        const hour = entry?.time?.startsWith(today + "T") ? entry : null;
-        slot.querySelector(".hour").textContent = `${String(index * 3).padStart(2, "0")}:00`;
-        slot.querySelector(".hour-temp").textContent = degrees(hour?.temperature_2m);
-        showIcon(slot.querySelector("svg"), hour);
-      });
+      forecastEntries = data?.forecast ?? [];
+      displayedForecastDate = undefined;
+      const now = new Date();
+      updateForecast(now, timeFormatter.format(now));
       text("#weather-updated", data?.updatedAt ? timeFormatter.format(new Date(data.updatedAt)) : "—");
     }
 

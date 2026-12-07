@@ -36,11 +36,12 @@ CURRENT = (
     "wind_speed_10m", "wind_direction_10m", "pressure_msl",
     "cloud_cover", "weather_code", "is_day",
 )
+FORECAST_DAYS = 2
 WEATHER_URL = "https://api.open-meteo.com/v1/forecast?" + urlencode({
     "latitude": 50.4501,
     "longitude": 30.5234,
     "timezone": "Europe/Kyiv",
-    "forecast_days": 1,
+    "forecast_days": FORECAST_DAYS,
     "wind_speed_unit": "ms",
     "current": ",".join(CURRENT),
     "hourly": "temperature_2m,weather_code,is_day",
@@ -66,7 +67,7 @@ def fetch_weather():
         for i, stamp in enumerate(hourly["time"])
         if stamp[11:16] in FORECAST_HOURS
     ]
-    if len(forecast) != len(FORECAST_HOURS):
+    if len(forecast) != FORECAST_DAYS * len(FORECAST_HOURS):
         raise ValueError("Incomplete forecast")
     return {"current": current, "forecast": forecast}
 
