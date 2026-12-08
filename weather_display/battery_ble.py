@@ -1,6 +1,7 @@
 """Read telemetry from a configured PACEEX battery over Bluetooth LE."""
 
 import asyncio
+import logging
 import math
 import os
 import sys
@@ -33,7 +34,12 @@ async def poll_battery(name, address, stop, publish):
                         publish(format_sample(sample))
                         await asyncio.to_thread(stop.wait, max(0, 1 - (loop.time() - started)))
                 finally:
-                    await bms.disconnect()
+                    try:
+                        await asyncio.wait_for(bms.disconnect(), timeout=8)
+                    except (BleakError, OSError) as error:
+                        if stop.is_set():
+                            logging.warning("Could not disconnect the battery cleanly: %s", error)
+                        raise
         except BleakBluetoothNotAvailableError:
             publish({"reason": "bluetooth_unavailable"})
         except (BleakError, OSError, ValueError):
@@ -61,11 +67,12 @@ class BatteryMonitor:
         self.lock = Lock()
         self.worker = None
         self.stop = Event()
+        self.closed = False
         self.data = {"reason": "connecting"}
 
     def read(self, enabled):
         with self.lock:
-            if not enabled:
+            if not enabled or self.closed:
                 self.stop.set()
                 self.data = {"reason": "connecting"}
                 return {"reason": "disabled"}
@@ -81,6 +88,16 @@ class BatteryMonitor:
                 self.worker = Thread(target=self.run, args=(name, address, self.stop), daemon=True)
                 self.worker.start()
             return self.data
+
+    def shutdown(self):
+        with self.lock:
+            self.closed = True
+            self.stop.set()
+            worker = self.worker
+        if worker is None:
+            return True
+        worker.join(timeout=25)
+        return not worker.is_alive()
 
     def run(self, name, address, stop):
         def publish(data):

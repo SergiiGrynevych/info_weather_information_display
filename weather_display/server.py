@@ -1,6 +1,7 @@
 import hashlib
 import json
 import os
+import signal
 import socket
 import sqlite3
 import time
@@ -11,14 +12,16 @@ from pathlib import Path
 from threading import Lock
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
-from battery_ble import BatteryMonitor
+from .battery_ble import BatteryMonitor
 
 
-INDEX = Path(__file__).with_name("index.html")
-REMINDERS_PAGE = INDEX.with_name("reminders.html")
-BATTERY_PAGE = INDEX.with_name("battery.html")
-REMINDERS_DB = INDEX.with_name("reminders.sqlite3")
-LAYOUT_SCRIPT = INDEX.with_name("reminder-layout.js")
+PROJECT = Path(__file__).resolve().parent.parent
+WEB_ROOT = PROJECT / "web"
+INDEX = WEB_ROOT / "index.html"
+REMINDERS_PAGE = WEB_ROOT / "reminders.html"
+BATTERY_PAGE = WEB_ROOT / "battery.html"
+REMINDERS_DB = PROJECT / "reminders.sqlite3"
+LAYOUT_SCRIPT = WEB_ROOT / "js" / "reminder-layout.js"
 LAYOUT_LIMITS = {
     "reminders-width": (23, 36, 27.5),
     "reminders-heading-size": (12, 26, 19),
@@ -28,7 +31,7 @@ DISPLAY_SWITCHES = ("battery-enabled", "battery-visible", "dark-theme", "picture
 PICTURE_TYPES = {"image/png", "image/jpeg", "image/webp"}
 PICTURE_LIMIT = 5 * 1024 * 1024
 ICONS = {
-    f"/icons/{name}.svg": INDEX.parent / "icons" / f"{name}.svg"
+    f"/icons/{name}.svg": WEB_ROOT / "icons" / f"{name}.svg"
     for name in ("clear", "drone", "rocket", "unknown")
 }
 CURRENT = (
@@ -193,7 +196,7 @@ class DisplayHandler(BaseHTTPRequestHandler):
             self.respond(REMINDERS_PAGE.read_bytes(), "text/html; charset=utf-8")
         elif path == "/battery":
             self.respond(BATTERY_PAGE.read_bytes(), "text/html; charset=utf-8")
-        elif path == "/reminder-layout.js":
+        elif path in ("/js/reminder-layout.js", "/reminder-layout.js"):
             self.respond(LAYOUT_SCRIPT.read_bytes(), "text/javascript; charset=utf-8")
         elif path == "/api/reminder-layout":
             self.layout_response()
@@ -354,12 +357,24 @@ class DisplayHandler(BaseHTTPRequestHandler):
             self.wfile.write(body)
 
 
-if __name__ == "__main__":
+def stop_server(_signum, _frame):
+    raise KeyboardInterrupt
+
+
+def main():
     host = os.environ.get("DISPLAY_HOST", "127.0.0.1")
     port = int(os.environ.get("DISPLAY_PORT", "8000"))
     with ThreadingHTTPServer((host, port), DisplayHandler) as server:
+        signal.signal(signal.SIGTERM, stop_server)
         print(f"Display: http://{host}:{port}", flush=True)
         try:
             server.serve_forever()
         except KeyboardInterrupt:
             pass
+        finally:
+            if not BATTERY_MONITOR.shutdown():
+                print("Battery Bluetooth disconnect did not finish before shutdown.", flush=True)
+
+
+if __name__ == "__main__":
+    main()

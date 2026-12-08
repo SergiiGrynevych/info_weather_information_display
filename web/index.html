@@ -49,7 +49,7 @@
       color: var(--ink);
     }
     .display svg [fill="white"] { fill: var(--paper); }
-    .display.dark-theme .alert-summary-icon,
+    .display.dark-theme .header-alert-icon,
     .display.dark-theme .alert-card img.alert-icon { filter: invert(1); }
     .display.with-battery {
       grid-template-rows: minmax(0, 1fr) minmax(0, 2.45fr) minmax(0, 2fr) 45px minmax(0, .42fr);
@@ -88,11 +88,20 @@
     .date-block { display: flex; align-items: center; gap: 10px; }
     .date-block { min-width: 0; padding-left: 8px; border-left: 2px solid var(--ink); }
     .date-text { font-size: clamp(11px, 1.8vw, 14px); font-weight: 700; }
-    .alert-summary { display: flex; align-items: center; justify-content: end; gap: 5px; font-size: clamp(10px, 1.55vw, 12px); font-weight: 700; text-align: right; }
-    .alert-summary-text { display: grid; gap: 3px; }
-    .alert-summary-icon { width: clamp(20px, 4vw, 32px); flex-shrink: 0; }
-    .picture-temperature { display: none; white-space: nowrap; font-size: clamp(15px, 2.8vw, 22px); }
-    .display.with-picture .picture-temperature { display: inline; }
+    .display.with-battery .topbar { grid-template-columns: auto minmax(0, 1fr) auto; }
+    .topbar-status { justify-self: end; min-width: 0; }
+    .header-alert { display: flex; align-items: center; justify-content: end; gap: 5px; font-size: clamp(10px, 1.55vw, 12px); font-weight: 700; text-align: right; }
+    .header-alert-text { display: grid; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
+    .header-alert-icon { width: clamp(20px, 4vw, 32px); flex-shrink: 0; }
+    .display.with-battery .header-alert { display: none; }
+    .header-battery { display: none; align-items: center; gap: 5px; white-space: nowrap; font-size: clamp(15px, 2.8vw, 22px); font-variant-numeric: tabular-nums; }
+    .display.with-battery .header-battery { display: inline-flex; }
+    .header-battery svg { width: 13px; height: 20px; flex-shrink: 0; }
+    .picture-context { display: none; align-items: baseline; gap: 6px; font-size: 11px; overflow-wrap: anywhere; }
+    .display.with-picture.with-battery .picture-context { display: flex; }
+    #picture-temperature, .header-picture-temperature { white-space: nowrap; }
+    .header-picture-temperature { display: none; font-size: clamp(15px, 2.8vw, 22px); }
+    .display.with-picture .header-picture-temperature { display: inline; }
     .display.with-picture .upper-grid,
     .display.with-picture .forecast-card { display: none; }
     .display-picture {
@@ -134,7 +143,7 @@
     .alert-icon[hidden] { display: none; }
     .alert-card:is([data-state="active"], [data-state="warning"], [data-state="partial"], [data-state="other"]) img.alert-icon { filter: invert(1); }
     .display.dark-theme .alert-card:is([data-state="active"], [data-state="warning"], [data-state="partial"], [data-state="other"]) img.alert-icon { filter: none; }
-    .alert-status, #alert-summary { overflow-wrap: anywhere; }
+    .alert-status { overflow-wrap: anywhere; }
     .reminders-card { grid-area: reminders; position: relative; min-height: 0; overflow: auto; }
     .reminders-heading { margin: 0 0 8px; font-size: var(--reminders-heading-size, clamp(14px, 2.4vw, 20px)); overflow-wrap: anywhere; }
     .reminders-heading a { color: inherit; }
@@ -272,15 +281,29 @@
         <svg class="top-icon" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
           <rect x="4" y="7" width="24" height="21" rx="2"></rect><path d="M10 3v8m12-8v8M4 13h24"></path>
         </svg>
-        <time class="date-text" id="date">Середа, 29 січня 2025</time>
-      </div>
-      <div class="alert-summary">
-        <img class="alert-summary-icon" id="alert-summary-icon" alt="" hidden>
-        <strong class="picture-temperature" id="picture-temperature" aria-label="Поточна температура">—</strong>
-        <div class="alert-summary-text">
-          <span id="alert-summary-label">Повітряна тривога</span>
-          <span id="alert-summary">Дані недоступні</span>
+        <div>
+          <time class="date-text" id="date">Середа, 29 січня 2025</time>
+          <div class="picture-context">
+            <strong id="picture-temperature" title="Поточна температура">—</strong>
+            <span id="picture-alert-status">Дані недоступні</span>
+          </div>
         </div>
+      </div>
+      <div class="topbar-status">
+        <div class="header-alert">
+          <img class="header-alert-icon" id="header-alert-icon" alt="" hidden>
+          <strong class="header-picture-temperature" id="header-picture-temperature" title="Поточна температура">—</strong>
+          <div class="header-alert-text">
+            <span id="header-alert-label">Повітряна тривога</span>
+            <span id="header-alert-status">Дані недоступні</span>
+          </div>
+        </div>
+        <strong class="header-battery" title="Заряд батареї">
+          <svg viewBox="0 0 16 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <rect x="3" y="5" width="10" height="17" rx="1"></rect><path d="M6 2h4"></path>
+          </svg>
+          <span id="header-battery-level">—</span>
+        </strong>
       </div>
     </header>
 
@@ -308,7 +331,7 @@
               <span>Вологість: <strong>78%</strong></span>
             </div>
             <div class="detail">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 8h13a3 3 0 1 0-3-3M1 12h18a3 3 0 1 1-3 3M4 16h8a3 3 0 1 1-3 3"></path></svg>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path id="wind-direction-arrow" d="M12 20V4m-6 6 6-6 6 6" transform="rotate(135 12 12)"></path></svg>
               <span>Вітер: <strong>4 м/с, ПнЗх</strong></span>
             </div>
             <div class="detail">
@@ -453,14 +476,15 @@
       document.querySelector("#alert").dataset.state = state;
       const { type, icon } = alertStates.get(state);
       const label = state === "other" && reportedType ? reportedType : type;
-      for (const id of ["alert-summary-icon", "alert-type-icon"]) {
+      const source = `icons/${icon}.svg`;
+      for (const id of ["alert-type-icon", "header-alert-icon"]) {
         const image = document.getElementById(id);
-        const source = `icons/${icon}.svg`;
         if (image.getAttribute("src") !== source) image.setAttribute("src", source);
         image.hidden = false;
       }
-      document.getElementById("alert-summary-label").hidden = state === "clear";
-      text("#alert-summary", label);
+      document.getElementById("header-alert-label").hidden = state === "clear";
+      text("#header-alert-status", label);
+      text("#picture-alert-status", label);
       text("#alert-heading", label);
       text("#alert-region", region);
       text("#alert-updated", updatedAt ? timeFormatter.format(new Date(updatedAt)) : "—");
@@ -543,11 +567,17 @@
       const current = data?.current;
       text(".temperature", degrees(current?.temperature_2m));
       text("#picture-temperature", degrees(current?.temperature_2m));
+      text("#header-picture-temperature", degrees(current?.temperature_2m));
       text(".feels", `Відчувається як ${degrees(current?.apparent_temperature)}`);
       text(".condition", showIcon(document.querySelector(".weather-icon"), current));
-      const direction = Number.isFinite(current?.wind_direction_10m)
-        ? ["Пн", "ПнСх", "Сх", "ПдСх", "Пд", "ПдЗх", "Зх", "ПнЗх"][Math.round(current.wind_direction_10m / 45) % 8]
+      const bearing = current?.wind_direction_10m;
+      const hasWindDirection = Number.isFinite(bearing) && current.wind_speed_10m > 0;
+      const direction = hasWindDirection
+        ? ["Пн", "ПнСх", "Сх", "ПдСх", "Пд", "ПдЗх", "Зх", "ПнЗх"][Math.round(bearing / 45) % 8]
         : "";
+      const arrow = document.querySelector("#wind-direction-arrow");
+      arrow.setAttribute("visibility", hasWindDirection ? "visible" : "hidden");
+      if (hasWindDirection) arrow.setAttribute("transform", `rotate(${(bearing + 180) % 360} 12 12)`);
       const wind = measure(current?.wind_speed_10m, " м/с");
       detailValues[0].textContent = measure(current?.relative_humidity_2m, "%");
       detailValues[1].textContent = wind !== "—" && direction ? `${wind}, ${direction}` : wind;
@@ -617,7 +647,9 @@
       const { battery_level, voltage, current, power } = data;
       const state = !Number.isFinite(current) ? "—" : current > 0 ? "Заряджається" : current < 0 ? "Розряджається" : "Очікує";
       const reading = (value, unit) => `${Number.isFinite(value) ? batteryNumber.format(value) : "—"} ${unit}`;
-      text("#battery-level", Number.isFinite(battery_level) ? `${Math.round(battery_level)}%` : "—");
+      const charge = Number.isFinite(battery_level) ? `${Math.round(battery_level)}%` : "—";
+      text("#battery-level", charge);
+      text("#header-battery-level", charge);
       text("#battery-state", state);
       text("#battery-voltage", reading(voltage, "В"));
       text("#battery-current", reading(current, "А"));
@@ -677,6 +709,6 @@
     }
     window.setInterval(updateClock, 1000);
   </script>
-<script src="/reminder-layout.js"></script>
+  <script src="/js/reminder-layout.js"></script>
 </body>
 </html>
