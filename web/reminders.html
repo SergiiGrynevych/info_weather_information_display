@@ -22,8 +22,8 @@
     #reminders-controls input { width: 100%; padding: 0; accent-color: #000; }
     #reminders-controls .layout-switch { justify-content: start; flex-wrap: nowrap; align-items: center; }
     #reminders-controls .layout-switch input { width: 22px; min-height: 22px; flex-shrink: 0; }
-    .power-settings { margin: 12px 0; }
-    .power-settings form { margin-top: 12px; }
+    .power-settings, .location-settings, .picture-settings { margin: 12px 0; }
+    .power-settings form, .location-settings form, .picture-settings form { margin-top: 12px; }
     .power-settings [hidden] { display: none; }
     .power-choice { display: grid; gap: 4px; margin-top: 8px; }
     .power-result { margin: 10px 0; padding: 10px; border: 1px solid; }
@@ -75,12 +75,30 @@
         </form>
       </details>
     </details>
-    <form id="picture-form">
-      <label for="picture-file">Картинка для дисплея</label>
-      <input id="picture-file" type="file" accept="image/png,image/jpeg,image/webp" required>
-      <button type="submit">Завантажити картинку</button>
-      <span id="picture-status" role="status"></span>
-    </form>
+    <details class="location-settings">
+      <summary>Погода й регіон тривог</summary>
+      <form id="location-form">
+        <label for="weather-latitude">Широта для погоди</label>
+        <input id="weather-latitude" name="latitude" type="number" min="-90" max="90" step="any" required>
+        <label for="weather-longitude">Довгота для погоди</label>
+        <input id="weather-longitude" name="longitude" type="number" min="-180" max="180" step="any" required>
+        <label for="alert-region-code">Код регіону Tryvoha.online</label>
+        <input id="alert-region-code" name="region" pattern="[a-z0-9][a-z0-9_\-]{0,63}" autocapitalize="none" spellcheck="false" placeholder="kyiv" required>
+        <label for="alert-region-name">Назва регіону на дисплеї</label>
+        <input id="alert-region-name" name="regionName" maxlength="80" placeholder="м. Київ" required>
+        <button type="submit" disabled>Зберегти місце</button>
+        <span id="location-status" role="status"></span>
+      </form>
+    </details>
+    <details class="picture-settings">
+      <summary>Картинка для дисплея</summary>
+      <form id="picture-form">
+        <label for="picture-file">Файл картинки</label>
+        <input id="picture-file" type="file" accept="image/png,image/jpeg,image/webp" required>
+        <button type="submit">Завантажити картинку</button>
+        <span id="picture-status" role="status"></span>
+      </form>
+    </details>
     <form id="form">
       <label for="message">Текст нагадування</label>
       <input id="message" maxlength="100" required>
@@ -162,6 +180,60 @@
     });
 
     load().catch(() => { status.textContent = "Нагадування недоступні"; });
+
+    const locationForm = document.querySelector("#location-form");
+    const locationStatus = document.querySelector("#location-status");
+    const locationButton = locationForm.querySelector("button");
+    const locationFields = locationForm.elements;
+
+    function fillLocation({ weather, alerts }) {
+      locationFields.latitude.value = weather.latitude;
+      locationFields.longitude.value = weather.longitude;
+      locationFields.region.value = alerts.region;
+      locationFields.regionName.value = alerts.name;
+    }
+
+    async function loadLocation() {
+      try {
+        const response = await fetch("/api/location", { signal: AbortSignal.timeout(5000) });
+        if (!response.ok) throw new Error();
+        fillLocation(await response.json());
+        locationButton.disabled = false;
+        locationStatus.textContent = "";
+      } catch {
+        locationStatus.textContent = "Налаштування місця недоступні";
+      }
+    }
+
+    document.querySelector(".location-settings").addEventListener("toggle", event => {
+      if (event.currentTarget.open && locationButton.disabled) loadLocation();
+    });
+
+    locationForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      const data = {
+        weather: { latitude: locationFields.latitude.valueAsNumber, longitude: locationFields.longitude.valueAsNumber },
+        alerts: { region: locationFields.region.value.trim(), name: locationFields.regionName.value.trim() }
+      };
+      locationButton.disabled = true;
+      try {
+        const response = await fetch("/api/location", {
+          method: "PUT", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(data), signal: AbortSignal.timeout(8000)
+        });
+        if (response.status === 400) {
+          locationStatus.textContent = "Перевір координати, код і назву регіону";
+          return;
+        }
+        if (!response.ok) throw new Error();
+        fillLocation(await response.json());
+        locationStatus.textContent = "Налаштування збережено";
+      } catch {
+        locationStatus.textContent = "Не вдалося зберегти налаштування місця";
+      } finally {
+        locationButton.disabled = false;
+      }
+    });
 
     const pictureForm = document.querySelector("#picture-form");
     pictureForm.addEventListener("submit", async event => {

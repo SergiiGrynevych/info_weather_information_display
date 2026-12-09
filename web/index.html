@@ -119,7 +119,9 @@
     .weather-card { display: flex; flex-direction: column; container: weather-card / inline-size; }
     .weather-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     .city { display: flex; align-items: center; gap: 7px; font-size: clamp(21px, 4vw, 32px); font-weight: 800; }
+    .city.coordinates { gap: 4px; font-size: clamp(12px, 5cqw, 16px); }
     .city svg { width: 24px; height: 29px; }
+    .city.coordinates svg { width: 16px; height: 19px; flex-shrink: 0; }
     .chip { font-size: clamp(11px, 2vw, 17px); font-weight: 700; white-space: nowrap; }
 
     .weather-content { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-items: center; margin-top: 4px; }
@@ -358,7 +360,7 @@
         <div class="weather-heading">
           <div class="city" id="weather-heading">
             <svg viewBox="0 0 24 30" fill="currentColor" aria-hidden="true"><path d="M12 0C5.4 0 0 5.4 0 12c0 8.3 12 18 12 18s12-9.7 12-18C24 5.4 18.6 0 12 0Zm0 16.5a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9Z"/></svg>
-            Київ
+            <span id="weather-city">Київ</span>
           </div>
           <span class="chip">Поточна погода</span>
         </div>
@@ -844,10 +846,50 @@
       showPowerSchedule(now, timeFormatter.format(now));
     }
 
+    const weatherPoll = { revision: 0, timer: 0 };
+    const alertPoll = { revision: 0, timer: 0 };
+    let currentLocation;
+
+    function restartLocationFeed(poll, refresh) {
+      clearTimeout(poll.timer);
+      poll.revision++;
+      refresh();
+    }
+
+    async function refreshLocation() {
+      try {
+        const data = await readFeed("location");
+        const { weather, alerts } = data;
+        const previous = currentLocation;
+        currentLocation = data;
+        const isKyiv = weather.latitude === 50.4501 && weather.longitude === 30.5234;
+        document.querySelector(".city").classList.toggle("coordinates", !isKyiv);
+        text("#weather-city", isKyiv ? "Київ" : `${weather.latitude.toFixed(2)}°, ${weather.longitude.toFixed(2)}°`);
+        alertRegion = alerts.name;
+        text("#alert-region", alertRegion);
+        if (previous?.weather.latitude !== weather.latitude || previous?.weather.longitude !== weather.longitude) {
+          showWeather(null);
+          text(".condition", feedErrors.get("loading"));
+          restartLocationFeed(weatherPoll, refreshWeather);
+        }
+        if (previous?.alerts.region !== alerts.region) {
+          showAlert("unknown", alertRegion);
+          text("#alert-error", feedErrors.get("loading"));
+          restartLocationFeed(alertPoll, refreshAlert);
+        }
+      } catch {
+        // Location polling is independent from the weather and alert data.
+      } finally {
+        window.setTimeout(refreshLocation, 1000);
+      }
+    }
+
     async function refreshWeather() {
+      const revision = weatherPoll.revision;
       let delay = 60000;
       try {
         const data = await readFeed("weather");
+        if (revision !== weatherPoll.revision) return;
         if (!data?.reason && (!data?.current || !Array.isArray(data.forecast))) throw new TypeError("Invalid weather");
         showWeather(data);
         if (data.reason) {
@@ -855,29 +897,33 @@
         }
         delay = pollDelay(data, delay);
       } catch (error) {
+        if (revision !== weatherPoll.revision) return;
         const failure = reportFeedError("Open-Meteo", error);
         delay = retryDelay(error, delay);
         showWeather(null);
         text(".condition", failure);
       } finally {
-        window.setTimeout(refreshWeather, delay);
+        if (revision === weatherPoll.revision) weatherPoll.timer = window.setTimeout(refreshWeather, delay);
       }
     }
 
     async function refreshAlert() {
+      const revision = alertPoll.revision;
       let delay = 60000;
       try {
         const data = await readFeed("alert");
+        if (revision !== alertPoll.revision) return;
         if (!alertStates.has(data?.state)) throw new TypeError("Invalid alert status");
-        showAlert(data.state, alertRegion, data.updatedAt, data.type);
+        showAlert(data.state, data.regionName ?? alertRegion, data.updatedAt, data.type);
         text("#alert-error", data.reason ? feedErrors.get(data.reason) ?? "Помилка джерела" : "");
         delay = pollDelay(data, delay);
       } catch (error) {
+        if (revision !== alertPoll.revision) return;
         delay = retryDelay(error, delay);
         showAlert("unknown", alertRegion);
         text("#alert-error", reportFeedError("Tryvoha.online", error));
       } finally {
-        window.setTimeout(refreshAlert, delay);
+        if (revision === alertPoll.revision) alertPoll.timer = window.setTimeout(refreshAlert, delay);
       }
     }
 
@@ -968,6 +1014,7 @@
       showAlert("unknown", alertRegion);
       refreshWeather();
       refreshAlert();
+      refreshLocation();
     }
 
     updateClock();
@@ -979,7 +1026,7 @@
         const link = document.querySelector("#reminders-address");
         link.href = address.href;
         link.textContent = address.host + address.pathname;
-        if (region?.name) {
+        if (region?.name && !currentLocation) {
           alertRegion = region.name;
           text("#alert-region", preview ? alertRegion + " · демо" : alertRegion);
         }

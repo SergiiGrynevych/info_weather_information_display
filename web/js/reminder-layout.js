@@ -11,6 +11,7 @@
     ["battery-enabled", "Підключити зчитування батареї"],
     ["battery-visible", "Показувати батарею на дисплеї"],
     ["dark-theme", "Чорна тема дисплея"],
+    ["auto-theme", "Автоматична тема (07:00–18:00)"],
     ["picture-enabled", "Показувати картинку на дисплеї"],
     ["power-grid-visible", "Показувати шахматку світла"]
   ];
@@ -32,6 +33,18 @@
     <label class="layout-switch"><input type="checkbox" id="${id}"> ${label}</label>
   `).join("") + '<button type="button">Скинути розміри</button><span class="layout-status" role="status"></span>';
   const status = panel.querySelector(".layout-status");
+  const manualTheme = panel.querySelector("#dark-theme");
+  const kyivHour = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Kyiv", hour: "numeric", hourCycle: "h23" });
+
+  function updateTheme() {
+    if (!display) return;
+    let dark = Boolean(switchValues["dark-theme"]);
+    if (switchValues["auto-theme"]) {
+      const hour = Number(kyivHour.format(new Date()));
+      dark = hour < 7 || hour >= 18;
+    }
+    display.classList.toggle("dark-theme", dark);
+  }
 
   function updatePicture() {
     if (!picturePanel) return;
@@ -74,11 +87,11 @@
       switchValues[id] = layout[id];
       panel.querySelector("#" + id).checked = layout[id];
     }
+    manualTheme.disabled = Boolean(switchValues["auto-theme"]);
+    updateTheme();
     if ("pictureRevision" in layout) pictureRevision = layout.pictureRevision;
     updatePicture();
     if (display) {
-      const dark = Boolean(switchValues["dark-theme"]);
-      display.classList.toggle("dark-theme", dark);
       display.classList.toggle("power-grid-enabled", Boolean(switchValues["power-grid-visible"]));
       const visible = Boolean(switchValues["battery-enabled"] && switchValues["battery-visible"]);
       const changed = display.classList.contains("with-battery") !== visible;
@@ -158,5 +171,6 @@
   panel.querySelector("button").addEventListener("click", () => change(defaults));
   const settings = document.querySelector(".reminders-settings");
   settings?.addEventListener("toggle", () => { panel.hidden = !settings.open; });
+  if (display) window.setInterval(updateTheme, 1000);
   sync();
 })();

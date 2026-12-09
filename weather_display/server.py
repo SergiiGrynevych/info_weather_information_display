@@ -2,6 +2,7 @@ import argparse
 import hashlib
 import json
 import logging
+import re
 import signal
 import socket
 import sqlite3
@@ -10,13 +11,16 @@ from contextlib import closing, suppress
 from datetime import datetime, timezone
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from math import isfinite
 from pathlib import Path
+from stat import S_IMODE
+from tempfile import NamedTemporaryFile
 from threading import Lock, Thread
 from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from .battery_ble import BatteryMonitor
-from .config import add_config_argument, config_path, parse_config
+from .config import add_config_argument, config_path, load_config, parse_config
 from .power_schedule import (
     ADDRESS_STEPS, GROUP_PATTERN, YASNO,
     address_request, address_response, schedule_response,
@@ -34,7 +38,7 @@ LAYOUT_LIMITS = {
     "reminders-heading-size": (12, 26, 19),
     "reminders-text-size": (10, 24, 14),
 }
-DISPLAY_SWITCHES = ("battery-enabled", "battery-visible", "dark-theme", "picture-enabled", "power-grid-visible")
+DISPLAY_SWITCHES = ("battery-enabled", "battery-visible", "dark-theme", "auto-theme", "picture-enabled", "power-grid-visible")
 PICTURE_TYPES = {"image/png", "image/jpeg", "image/webp"}
 PICTURE_LIMIT = 5 * 1024 * 1024
 ICONS = {
@@ -42,8 +46,9 @@ ICONS = {
     for name in ("clear", "drone", "rocket", "unknown")
 }
 POLL_ENDPOINTS = {
-    "/api/alert", "/api/battery", "/api/power", "/api/reminder-layout", "/api/reminders", "/api/weather",
+    "/api/alert", "/api/battery", "/api/location", "/api/power", "/api/reminder-layout", "/api/reminders", "/api/weather",
 }
+LOCATION_FIELDS = {"weather": ("latitude", "longitude"), "alerts": ("region", "name")}
 CURRENT = (
     "temperature_2m", "apparent_temperature", "relative_humidity_2m",
     "wind_speed_10m", "wind_direction_10m", "pressure_msl",
@@ -56,6 +61,43 @@ def read_json(url, timeout):
     request = Request(url, headers={"Accept": "application/json"})
     with urlopen(request, timeout=timeout) as response:
         return json.load(response)
+
+
+def public_location(settings):
+    return {section: {key: settings[section][key] for key in keys} for section, keys in LOCATION_FIELDS.items()}
+
+
+def validate_location(data):
+    if not isinstance(data, dict) or data.keys() != LOCATION_FIELDS.keys():
+        raise ValueError("Invalid location sections")
+    for section, keys in LOCATION_FIELDS.items():
+        if not isinstance(data[section], dict) or data[section].keys() != set(keys):
+            raise ValueError("Invalid location fields")
+    weather, alerts = data["weather"], data["alerts"]
+    for key, limit in (("latitude", 90), ("longitude", 180)):
+        value = weather[key]
+        if type(value) not in (int, float) or not -limit <= value <= limit or not isfinite(value):
+            raise ValueError(f"Invalid {key}")
+    region, name = alerts["region"], alerts["name"]
+    if not isinstance(region, str) or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", region):
+        raise ValueError("Invalid alert region")
+    if not isinstance(name, str) or not 1 <= len(name.strip()) <= 80 or not name.isprintable():
+        raise ValueError("Invalid alert region name")
+    return {"weather": weather, "alerts": {"region": region, "name": name.strip()}}
+
+
+def write_config(path, data):
+    mode = S_IMODE(path.stat().st_mode)
+    stream = NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False)
+    temporary = Path(stream.name)
+    try:
+        with stream:
+            json.dump(data, stream, ensure_ascii=False, indent=2)
+            stream.write("\n")
+        temporary.chmod(mode)
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def fetch_weather(settings):
@@ -256,7 +298,10 @@ class DisplayHandler(BaseHTTPRequestHandler):
             data = {**data, "pollAfterSeconds": self.server.settings["battery"]["refresh_seconds"]}
             self.respond(json.dumps(data).encode(), "application/json")
         elif path in self.server.feeds:
-            data = self.server.feeds[path].read()
+            data = self.server.read_location_feed(path)
+            self.respond(json.dumps(data).encode(), "application/json")
+        elif path == "/api/location":
+            data = self.server.location()
             self.respond(json.dumps(data).encode(), "application/json")
         elif path in ("/", "/index.html"):
             self.respond(INDEX.read_bytes(), "text/html; charset=utf-8")
@@ -332,6 +377,8 @@ class DisplayHandler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         if path == "/api/power":
             return self.write_power_group()
+        if path == "/api/location":
+            return self.write_location()
         if path == "/api/display-picture":
             return self.write_picture()
         if path == "/api/reminder-layout":
@@ -361,6 +408,25 @@ class DisplayHandler(BaseHTTPRequestHandler):
         item_id = self.reminder_id()
         if item_id is not None:
             self.write_reminder("edit", item_id)
+
+    def write_location(self):
+        if not self.same_origin():
+            return self.send_error(403)
+        if self.headers.get_content_type() != "application/json":
+            return self.send_error(415)
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= 2048:
+                raise ValueError("Invalid location request size")
+            updates = validate_location(json.loads(self.rfile.read(length)))
+        except (ValueError, RecursionError):
+            return self.send_error(400, "Invalid location settings")
+        try:
+            data = self.server.update_location(updates)
+        except (OSError, ValueError):
+            logging.exception("Could not save location settings")
+            return self.send_error(503, "Location settings could not be saved")
+        self.respond(json.dumps(data).encode(), "application/json")
 
     def power_address(self, step, query):
         settings = self.server.settings["yasno"]
@@ -484,9 +550,11 @@ class DisplayHandler(BaseHTTPRequestHandler):
 
 
 class DisplayServer(ThreadingHTTPServer):
-    def __init__(self, address, settings, db_path):
+    def __init__(self, address, settings, db_path, config_file):
         self.settings = settings
         self.db_path = db_path
+        self.config_file = config_file.resolve()
+        self.location_lock = Lock()
         self.battery = BatteryMonitor(settings["battery"])
         policy = settings["feeds"]
         self.power_feed = Feed(fetch_power, settings["yasno"], policy, {"groups": {}}, keep_last=True)
@@ -495,6 +563,35 @@ class DisplayServer(ThreadingHTTPServer):
             "/api/alert": Feed(fetch_alert, settings["alerts"], policy, {"state": "unknown"}),
         }
         super().__init__(address, DisplayHandler)
+
+    def location(self):
+        with self.location_lock:
+            return public_location(self.settings)
+
+    def read_location_feed(self, path):
+        with self.location_lock:
+            data = self.feeds[path].read()
+            if path == "/api/alert":
+                data["regionName"] = self.settings["alerts"]["name"]
+            return data
+
+    def update_location(self, updates):
+        with self.location_lock:
+            saved = load_config(self.config_file)
+            if public_location(saved) != updates:
+                for section, values in updates.items():
+                    saved[section].update(values)
+                write_config(self.config_file, saved)
+
+            previous = public_location(self.settings)
+            for section, values in updates.items():
+                self.settings[section] = {**self.settings[section], **values}
+            policy = self.settings["feeds"]
+            if previous["weather"] != updates["weather"]:
+                self.feeds["/api/weather"] = Feed(fetch_weather, self.settings["weather"], policy, {})
+            if previous["alerts"]["region"] != updates["alerts"]["region"]:
+                self.feeds["/api/alert"] = Feed(fetch_alert, self.settings["alerts"], policy, {"state": "unknown"})
+            return public_location(self.settings)
 
 
 def stop_server(_signum, _frame):
@@ -509,7 +606,7 @@ def main():
     server_settings = settings["server"]
     host, port = server_settings["host"], server_settings["port"]
     db_path = config_path(args.config, server_settings["database"])
-    with DisplayServer((host, port), settings, db_path) as server:
+    with DisplayServer((host, port), settings, db_path, args.config) as server:
         signal.signal(signal.SIGTERM, stop_server)
         print(f"Display: http://{host}:{port}", flush=True)
         try:
