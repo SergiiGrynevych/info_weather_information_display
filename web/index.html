@@ -61,7 +61,7 @@
         "footer footer";
     }
 
-    .topbar, .weather-card, .alert-card, .reminders-card, .forecast-card, .footer {
+    .topbar, .weather-card, .alert-card, .reminders-card, .forecast-card, .power-board, .footer {
       min-width: 0;
       background: var(--paper);
       border: 2px solid var(--ink);
@@ -103,7 +103,7 @@
     .header-picture-temperature { display: none; font-size: clamp(15px, 2.8vw, 22px); }
     .display.with-picture .header-picture-temperature { display: inline; }
     .display.with-picture .upper-grid,
-    .display.with-picture .forecast-card { display: none; }
+    .display.with-picture .forecast-row { display: none; }
     .display-picture {
       grid-area: current-start / current-start / forecast-end / current-end;
       min-width: 0;
@@ -116,18 +116,21 @@
 
     .upper-grid { grid-area: current; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 5px; }
     .weather-card, .alert-card, .reminders-card { padding: 8px 10px; }
-    .weather-card { display: flex; flex-direction: column; container-type: inline-size; }
+    .weather-card { display: flex; flex-direction: column; container: weather-card / inline-size; }
     .weather-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     .city { display: flex; align-items: center; gap: 7px; font-size: clamp(21px, 4vw, 32px); font-weight: 800; }
     .city svg { width: 24px; height: 29px; }
     .chip { font-size: clamp(11px, 2vw, 17px); font-weight: 700; white-space: nowrap; }
 
-    .weather-content { min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-items: start; margin-top: 8px; }
-    .current-weather { min-width: 0; display: grid; grid-template-columns: 43px minmax(0, 1fr); align-items: center; column-gap: 4px; }
-    .weather-icon { width: 41px; height: 41px; }
-    .temperature { font-size: clamp(24px, 5vw, 40px); font-weight: 800; line-height: .92; letter-spacing: -.06em; white-space: nowrap; }
-    .feels { grid-column: 1 / -1; margin-top: 3px; font-size: 11px; font-weight: 700; }
-    .condition { grid-column: 1 / -1; margin-top: 5px; font-size: clamp(11px, 2.2vw, 17px); font-weight: 700; }
+    .weather-content { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-items: center; margin-top: 4px; }
+    .current-weather { min-width: 0; container: current-weather / inline-size; }
+    .weather-reading { display: flex; align-items: center; gap: 4px; }
+    .weather-icon { width: min(25%, 46px); height: auto; flex: none; }
+    .temperature { font-size: clamp(15px, 27cqw, 48px); font-weight: 800; line-height: 1; letter-spacing: -.06em; white-space: nowrap; }
+    .feels, .condition { margin-top: 4px; line-height: 1.15; font-weight: 700; overflow-wrap: anywhere; }
+    .feels { font-size: clamp(10px, 8cqw, 12px); }
+    .feels-value { white-space: nowrap; }
+    .condition { font-size: clamp(11px, 10cqw, 16px); }
 
     .weather-details { margin-left: 6px; padding-left: 6px; border-left: 1px solid currentColor; display: grid; gap: 6px; }
     .detail { display: flex; align-items: center; gap: 4px; font-size: clamp(10px, 1.55vw, 12px); white-space: nowrap; }
@@ -138,6 +141,10 @@
     .alert-icon { width: 62px; height: 62px; flex-shrink: 0; }
     .alert-status { margin-top: 6px; font-size: clamp(20px, 3.7vw, 30px); font-weight: 800; line-height: 1.05; }
     .alert-region { margin-top: 8px; font-size: 13px; }
+    .alert-error { margin-top: 3px; font-size: 11px; }
+    .alert-error:empty { display: none; }
+    .alert-card:has(.alert-error:not(:empty)) .alert-icon { width: 42px; height: 42px; }
+    .alert-card:has(.alert-error:not(:empty)) .alert-status { font-size: clamp(19px, 3vw, 24px); }
     .alert-card:is([data-state="active"], [data-state="warning"], [data-state="partial"], [data-state="other"]) { background: var(--ink); color: var(--paper); }
     .alert-card[data-state="unknown"] { border-style: dashed; }
     .alert-icon[hidden] { display: none; }
@@ -162,48 +169,79 @@
     .reminder-list li { border-top: 1px solid; padding-top: 5px; font-size: var(--reminders-text-size, 14px); font-weight: 700; }
     .reminder-list li span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
     .reminder-note { margin: 6px 0 0; font-size: 12px; }
+    .power-card { margin-top: 12px; padding-top: 7px; border-top: 2px solid currentColor; font-size: 12px; line-height: 1.35; }
+    .power-card h3 { margin: 0 0 4px; font-size: 14px; }
+    .power-card p { margin: 3px 0 0; }
+    .display:not(.power-grid-enabled) .power-card,
+    .display.power-grid-enabled.has-power-schedule:not(.with-picture) .power-card { display: none; }
 
-    @container (min-width: 285px) {
-      .weather-content {
-        flex: 1;
-        grid-template-columns: minmax(0, 1.1fr) minmax(max-content, 1fr);
-        align-items: center;
-        margin-top: 4px;
-      }
-      .current-weather { grid-template-columns: 49px minmax(0, 1fr); column-gap: 5px; }
-      .weather-icon { width: 46px; height: 46px; }
-      .temperature { font-size: clamp(38px, 15cqw, 52px); }
-      .feels { font-size: 12px; }
+    @container weather-card (min-width: 285px) {
       .weather-details { gap: 8px; }
       .detail { font-size: 13px; }
     }
 
-    @container (max-width: 250px) {
-      .current-weather { grid-template-columns: 28px minmax(0, 1fr); }
-      .weather-icon { width: 26px; height: 26px; }
-      .temperature { font-size: clamp(20px, 12cqw, 30px); }
-      .feels { font-size: 10px; }
+    @container weather-card (max-width: 250px) {
       .weather-details { margin-left: 4px; padding-left: 4px; gap: 4px; }
       .detail { gap: 3px; font-size: 10px; }
       .detail svg { width: 14px; height: 14px; }
     }
 
-    @container (max-width: 195px) {
-      .current-weather { grid-template-columns: minmax(0, 1fr); }
-      .current-weather .weather-icon { display: none; }
+    @container weather-card (max-width: 195px) {
       .detail svg { width: 11px; height: 11px; }
+    }
+
+    @container current-weather (max-width: 70px) {
+      .weather-icon { display: none; }
     }
 
     @media (min-width: 521px) and (max-width: 680px) {
       .chip { display: none; }
     }
 
-    .forecast-card { grid-area: forecast; min-height: 0; padding: 5px 10px 7px; display: flex; flex-direction: column; }
+    .forecast-row { grid-area: forecast; min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; }
+    .forecast-card { min-height: 0; padding: 5px 10px 7px; display: flex; flex-direction: column; }
     .forecast-heading { display: flex; align-items: center; gap: 7px; margin: 0 3px 4px; font-size: clamp(14px, 2.6vw, 22px); font-weight: 800; }
     .forecast-heading svg { width: 22px; height: 22px; }
     .forecast { min-height: 0; flex: 1; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); }
     .forecast-hour { display: flex; flex-direction: column; align-items: center; justify-content: space-evenly; border-left: 1px solid currentColor; }
     .forecast-hour:first-child { border-left: 0; }
+    .display.power-grid-enabled.has-power-schedule .forecast-row {
+      grid-template-columns: minmax(216px, 1.4fr) minmax(0, 1fr);
+    }
+    .power-board { display: none; min-height: 0; padding: 4px; }
+    .display.power-grid-enabled.has-power-schedule .power-board {
+      display: flex; flex-direction: column; gap: 3px;
+    }
+    .power-board h2, .power-board p { margin: 0; }
+    .power-board h2 { font-size: clamp(10px, 1.7vw, 14px); }
+    .power-board p { font-size: clamp(8px, 1.25vw, 11px); }
+    .power-hours { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: repeat(6, minmax(0, 1fr)); gap: 2px; }
+    .power-hours[hidden], #power-board-note:empty { display: none; }
+    .power-hour {
+      border: 1px solid #777; display: grid; place-items: center;
+      font-size: clamp(8px, 1.2vw, 10px); line-height: 1; font-weight: 700;
+      font-variant-numeric: tabular-nums; isolation: isolate;
+    }
+    .power-hour span { color: #fff; mix-blend-mode: difference; }
+    .power-hour[aria-current="time"] { outline: 2px dotted #888; outline-offset: -3px; }
+    .display.power-grid-enabled.has-power-schedule .forecast-card { padding: 5px; }
+    .display.power-grid-enabled.has-power-schedule .forecast {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-rows: repeat(2, minmax(0, 1fr));
+    }
+    .display.power-grid-enabled.has-power-schedule .forecast-heading { font-size: clamp(13px, 2.25vw, 18px); gap: 5px; white-space: nowrap; }
+    .display.power-grid-enabled.has-power-schedule .forecast-heading svg { width: 16px; height: 16px; flex-shrink: 0; }
+    .display.power-grid-enabled.has-power-schedule .forecast-hour {
+      display: grid; grid-template-columns: auto auto;
+      grid-template-areas: "time time" "icon temperature";
+      place-content: center; align-items: center; gap: 3px clamp(2px, .5vw, 4px);
+      padding: 1px; white-space: nowrap;
+    }
+    .display.power-grid-enabled.has-power-schedule .forecast-hour:nth-child(5) { border-left: 0; }
+    .display.power-grid-enabled.has-power-schedule .forecast-hour:nth-child(n + 5) { border-top: 1px solid currentColor; }
+    .display.power-grid-enabled.has-power-schedule .hour { grid-area: time; justify-self: center; font-size: clamp(11px, 1.65vw, 14px); }
+    .display.power-grid-enabled.has-power-schedule .hour-icon { grid-area: icon; width: clamp(14px, 2.5vw, 20px); height: clamp(14px, 2.5vw, 20px); }
+    .display.power-grid-enabled.has-power-schedule .hour-temp { grid-area: temperature; font-size: clamp(11px, 1.7vw, 15px); }
     .hour { font-size: clamp(11px, 2.1vw, 17px); font-weight: 700; }
     .hour-icon { width: 35px; height: 35px; }
     .hour-temp { font-size: clamp(14px, 2.5vw, 21px); font-weight: 800; }
@@ -235,6 +273,9 @@
     }
 
     .footer-item { overflow: hidden; text-overflow: ellipsis; }
+    .footer-source + .footer-source { padding-left: 7px; border-left: 1px solid currentColor; }
+    .footer-yasno { display: none; }
+    .display.power-grid-enabled .footer-yasno { display: inline; }
     .reminders-address { margin-left: auto; color: inherit; }
     .refresh-icon { width: 21px; height: 21px; flex: 0 0 auto; }
 
@@ -243,12 +284,12 @@
         min-height: 100vh;
         height: auto;
         grid-template-columns: minmax(0, 1fr);
-        grid-template-rows: 68px auto 180px auto auto;
+        grid-template-rows: 68px auto var(--forecast-row-height, 180px) auto auto;
         grid-template-areas: "header" "current" "forecast" "reminders" "footer";
         overflow: auto;
       }
       .display.with-battery {
-        grid-template-rows: 68px auto 180px 45px auto auto;
+        grid-template-rows: 68px auto var(--forecast-row-height, 180px) 45px auto auto;
         grid-template-areas: "header" "current" "forecast" "battery" "reminders" "footer";
       }
       .topbar { gap: 8px; padding: 5px 9px; }
@@ -261,6 +302,11 @@
       .alert-card { min-height: 160px; }
       .forecast { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       .forecast-hour:nth-child(5) { border-left: 0; }
+      .display.power-grid-enabled.has-power-schedule:not(.with-picture) { --forecast-row-height: 260px; }
+      .display.power-grid-enabled.has-power-schedule .forecast-row {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: 102px minmax(0, 1fr);
+      }
       .footer { min-height: 36px; flex-wrap: wrap; justify-content: center; white-space: normal; text-align: center; }
       .footer-item { max-width: 42%; }
       .reminders-address { margin-left: 0; max-width: 100%; }
@@ -318,11 +364,13 @@
         </div>
         <div class="weather-content">
           <div class="current-weather">
-            <svg class="weather-icon" viewBox="0 0 72 72" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-label="Мінлива хмарність">
-              <circle cx="45" cy="24" r="13"></circle><path d="M45 3v7m0 28v5m21-19h-7M31 10l5 5m18 18 5 5M29 36H15a12 12 0 0 0 0 24h38a10 10 0 0 0 2-20 15 15 0 0 0-26 0Z" fill="white"></path>
-            </svg>
-            <div class="temperature">+3°C</div>
-            <div class="feels">Відчувається як +1°C</div>
+            <div class="weather-reading">
+              <svg class="weather-icon" viewBox="0 0 72 72" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-label="Мінлива хмарність">
+                <circle cx="45" cy="24" r="13"></circle><path d="M45 3v7m0 28v5m21-19h-7M31 10l5 5m18 18 5 5M29 36H15a12 12 0 0 0 0 24h38a10 10 0 0 0 2-20 15 15 0 0 0-26 0Z" fill="white"></path>
+              </svg>
+              <div class="temperature">+3°C</div>
+            </div>
+            <div class="feels">Відчувається як <span class="feels-value">+1°C</span></div>
             <div class="condition">Мінлива хмарність</div>
           </div>
           <div class="weather-details">
@@ -350,11 +398,13 @@
         <img class="alert-icon" id="alert-type-icon" alt="" hidden>
         <div class="alert-status" id="alert-heading">Тип невідомий</div>
         <div class="alert-region" id="alert-region">м. Київ</div>
+        <div class="alert-error" id="alert-error" role="status"></div>
       </section>
     </div>
 
     <div class="display-picture" id="display-picture" hidden></div>
 
+    <div class="forecast-row">
     <section class="forecast-card" aria-labelledby="forecast-heading">
       <h2 class="forecast-heading" id="forecast-heading">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 6v6l4 2"></path></svg>
@@ -371,6 +421,12 @@
         <div class="forecast-hour"><span class="hour">21:00</span><svg class="hour-icon" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.3" aria-hidden="true"><path d="M7 32h25a6 6 0 0 0 0-12 9 9 0 0 0-17-2 7 7 0 0 0-8 14Z"></path></svg><span class="hour-temp">+1°C</span></div>
       </div>
     </section>
+    <section class="power-board" aria-labelledby="power-board-heading">
+      <h2 id="power-board-heading">Графік світла</h2>
+      <p id="power-board-note"></p>
+      <div class="power-hours" id="power-hours" role="list" aria-label="Графік на сьогодні" hidden></div>
+    </section>
+    </div>
 
     <section class="battery-strip" id="battery-strip" aria-label="Стан батареї" hidden>
       <table aria-label="Показники батареї">
@@ -418,13 +474,19 @@
       <div class="reminders-controls" id="reminders-controls" hidden></div>
       <ul class="reminder-list" id="reminder-list"></ul>
       <p class="reminder-note" id="reminder-note">Нагадувань немає</p>
+      <section class="power-card" id="power-card" aria-labelledby="power-heading" hidden>
+        <h3 id="power-heading">Графік світла</h3>
+        <p id="power-current"></p>
+        <p id="power-next"></p>
+      </section>
     </section>
 
     <footer class="footer">
       <svg class="refresh-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5"></path><path d="M5.5 9A7 7 0 0 1 18 6l2 6M4 12l2 6a7 7 0 0 0 12.5-3"></path></svg>
-      <span class="footer-item"><span id="weather-source">Демо-дані</span> · <time id="weather-updated">14:20</time></span>
-      <span aria-hidden="true">|</span>
-      <span class="footer-item"><span id="alert-source">Тривога</span> · <time id="alert-updated">14:27</time></span>
+      <span class="footer-item footer-source"><span id="weather-source">Демо-дані</span> · <time id="weather-updated">14:20</time></span>
+      <span class="footer-item footer-source"><span id="alert-source">Тривога</span> · <time id="alert-updated">14:27</time></span>
+      <span class="footer-item footer-source">BMS · <time id="battery-updated">—</time></span>
+      <span class="footer-item footer-source footer-yasno">YASNO · <time id="power-updated">—</time></span>
       <a class="footer-item reminders-address" id="reminders-address" href="/reminders">/reminders</a>
     </footer>
   </main>
@@ -455,6 +517,7 @@
         formattedDate.charAt(0).toLocaleUpperCase("uk-UA") + formattedDate.slice(1);
       if (date.textContent !== displayDate) date.textContent = displayDate;
       updateForecast(now, formattedTime);
+      showPowerSchedule(now, formattedTime);
     }
 
     const alertStates = new Map([
@@ -540,16 +603,20 @@
     const localDate = new Intl.DateTimeFormat("sv-SE", { timeZone });
     let forecastEntries;
     let displayedForecastDate;
+    let powerSchedule;
+    let renderedPowerBoard;
+
+    function dayAfter(date) {
+      const next = new Date(date + "T00:00:00Z");
+      next.setUTCDate(next.getUTCDate() + 1);
+      return next.toISOString().slice(0, 10);
+    }
 
     function updateForecast(now, localTime) {
       if (!forecastEntries) return;
       const tomorrow = Number(localTime.slice(0, 2)) >= 21;
-      let targetDate = localDate.format(now);
-      if (tomorrow) {
-        const nextDate = new Date(targetDate + "T00:00:00Z");
-        nextDate.setUTCDate(nextDate.getUTCDate() + 1);
-        targetDate = nextDate.toISOString().slice(0, 10);
-      }
+      const today = localDate.format(now);
+      const targetDate = tomorrow ? dayAfter(today) : today;
       text("#forecast-label", tomorrow ? "Прогноз на завтра" : "Прогноз на сьогодні");
       if (targetDate === displayedForecastDate) return;
       displayedForecastDate = targetDate;
@@ -568,7 +635,7 @@
       text(".temperature", degrees(current?.temperature_2m));
       text("#picture-temperature", degrees(current?.temperature_2m));
       text("#header-picture-temperature", degrees(current?.temperature_2m));
-      text(".feels", `Відчувається як ${degrees(current?.apparent_temperature)}`);
+      text(".feels-value", degrees(current?.apparent_temperature));
       text(".condition", showIcon(document.querySelector(".weather-icon"), current));
       const bearing = current?.wind_direction_10m;
       const hasWindDirection = Number.isFinite(bearing) && current.wind_speed_10m > 0;
@@ -590,34 +657,235 @@
       text("#weather-updated", data?.updatedAt ? timeFormatter.format(new Date(data.updatedAt)) : "—");
     }
 
-    async function readFeed(name) {
-      const response = await fetch(`/api/${name}`, { signal: AbortSignal.timeout(12000) });
-      if (!response.ok) throw new Error("Feed unavailable");
-      return response.json();
+    const feedErrors = new Map([
+      ["loading", "Завантаження…"],
+      ["timeout", "Таймаут"],
+      ["http_error", "Помилка джерела"],
+      ["source_unavailable", "Немає зв’язку"],
+      ["invalid_data", "Некоректні дані"],
+      ["internal_error", "Внутрішня помилка"],
+      ["storage_unavailable", "Помилка сховища"]
+    ]);
+
+    class LocalServerError extends Error {}
+
+    async function readFeed(name, signal = AbortSignal.timeout(12000)) {
+      let response;
+      try {
+        response = await fetch(`/api/${name}`, { signal });
+      } catch (error) {
+        if (error.name === "AbortError") throw error;
+        throw new LocalServerError(error.name === "TimeoutError" ? "Сервер не відповідає" : "Немає зв’язку із сервером");
+      }
+      if (!response.ok) {
+        const storageError = response.status === 503 && (name === "reminders" || name === "power");
+        throw new Error(storageError ? feedErrors.get("storage_unavailable") : `Сервер: HTTP ${response.status}`);
+      }
+      try {
+        return await response.json();
+      } catch (error) {
+        if (error.name === "AbortError") throw error;
+        if (error.name === "TimeoutError") throw new LocalServerError("Сервер не відповідає");
+        if (error instanceof TypeError) throw new LocalServerError("Немає зв’язку із сервером");
+        throw new Error("Некоректна відповідь сервера");
+      }
+    }
+
+    function reportFeedError(name, error) {
+      console.error(`${name}:`, error);
+      return error instanceof TypeError ? "Некоректні дані" : error.message;
+    }
+
+    function pollDelay(data, fallback) {
+      if (data.refreshing) return 1000;
+      const seconds = data.pollAfterSeconds;
+      return Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds * 1000, 2147483647) : fallback;
+    }
+
+    function retryDelay(error, fallback) {
+      return error instanceof LocalServerError ? 1000 : fallback;
+    }
+
+    function sourceTime(updatedAt) {
+      if (!updatedAt) return "—";
+      const date = new Date(updatedAt);
+      return Number.isFinite(date.getTime()) ? timeFormatter.format(date) : "—";
+    }
+
+    function powerTime(minutes) {
+      return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+    }
+
+    function renderPowerBoard(group, day, currentHour, currentText, failure) {
+      const signature = JSON.stringify([group, day, currentHour, currentText, failure]);
+      if (signature === renderedPowerBoard) return;
+      renderedPowerBoard = signature;
+      const grid = document.querySelector("#power-hours");
+      const hasHours = day?.status === "NoOutages" || (day?.status === "ScheduleApplies" && day.slots.length > 0);
+      text("#power-board-heading", group ? `Світло сьогодні · ${group}` : "Світло сьогодні");
+      text("#power-board-note", failure || (hasHours ? "" : currentText));
+      grid.hidden = !hasHours;
+      if (!hasHours) {
+        grid.replaceChildren();
+        return;
+      }
+      const styles = {
+        NotPlanned: { color: "#fff", label: "світло за графіком" },
+        Definite: { color: "#000", label: "відключення" },
+        unknown: { color: "#ddd", label: "невизначено" }
+      };
+      const slots = day.status === "NoOutages" ? [{ start: 0, end: 1440, type: "NotPlanned" }] : day.slots;
+      const cells = Array.from({ length: 24 }, (_, hour) => {
+        const start = hour * 60;
+        const end = start + 60;
+        const cuts = [...new Set([start, end, ...slots.flatMap(slot => [slot.start, slot.end])
+          .filter(edge => start < edge && edge < end)])].sort((a, b) => a - b);
+        const descriptions = [];
+        const stops = [];
+        let uncertain = false;
+        for (let i = 0; i < cuts.length - 1; i++) {
+          const from = cuts[i];
+          const to = cuts[i + 1];
+          const type = slots.find(slot => slot.start <= from && to <= slot.end)?.type;
+          const style = Object.hasOwn(styles, type) ? styles[type] : styles.unknown;
+          uncertain ||= style === styles.unknown;
+          stops.push(`${style.color} ${(from - start) * 100 / 60}%`, `${style.color} ${(to - start) * 100 / 60}%`);
+          descriptions.push(`${powerTime(from)}–${powerTime(to)}: ${style.label}`);
+        }
+        const cell = document.createElement("div");
+        cell.className = "power-hour";
+        cell.setAttribute("role", "listitem");
+        cell.style.backgroundImage = `linear-gradient(to right, ${stops.join(", ")})`;
+        cell.title = descriptions.join(" · ");
+        if (hour === currentHour) cell.setAttribute("aria-current", "time");
+        const label = document.createElement("span");
+        label.textContent = powerTime(start) + (uncertain ? " ?" : "");
+        cell.append(label);
+        return cell;
+      });
+      grid.replaceChildren(...cells);
+    }
+
+    let powerFailure = "";
+
+    function showPowerSchedule(now, localTime) {
+      if (!powerSchedule?.group) {
+        text("#power-heading", "Графік світла");
+        text("#power-current", powerFailure);
+        text("#power-next", "");
+        renderPowerBoard("", null, null, "", powerFailure);
+        return;
+      }
+      const { group, days } = powerSchedule;
+      const today = localDate.format(now);
+      const tomorrow = dayAfter(today);
+      const [hour, minute] = localTime.split(":").map(Number);
+      const minutes = hour * 60 + minute;
+      const day = days.find(item => item.date === today);
+      const current = day?.status === "ScheduleApplies"
+        ? day.slots.find(slot => slot.start <= minutes && minutes < slot.end) : null;
+      const labels = {
+        NotPlanned: "Світло за графіком",
+        Definite: "Відключення за графіком",
+        Possible: "Можливе відключення",
+        Probable: "Можливе відключення"
+      };
+      let currentText = "Графік недоступний";
+      if (current && Object.hasOwn(labels, current.type)) {
+        currentText = `${labels[current.type]} до ${powerTime(current.end)}`;
+      } else if (day?.status === "EmergencyShutdowns") {
+        currentText = "Діють аварійні відключення";
+      } else if (day?.status === "NoOutages") {
+        currentText = "На сьогодні відключень не заплановано";
+      } else if (day?.status === "WaitingForSchedule") {
+        currentText = "Графік ще не опубліковано";
+      }
+      let nextText = "";
+      if (day?.status !== "EmergencyShutdowns") {
+        for (const date of [today, tomorrow]) {
+          const schedule = days.find(item => item.date === date && item.status === "ScheduleApplies");
+          const upcoming = schedule?.slots.find(slot => slot.type === "Definite"
+            && (date === tomorrow || slot.start > minutes));
+          if (upcoming) {
+            nextText = `${date === today ? "Далі" : "Завтра"}: ${powerTime(upcoming.start)}–${powerTime(upcoming.end)} без світла`;
+            break;
+          }
+        }
+      }
+      text("#power-heading", `Графік світла · ${group}`);
+      text("#power-current", powerFailure || currentText);
+      text("#power-next", nextText);
+      renderPowerBoard(group, day, hour, currentText, powerFailure);
+    }
+
+    async function refreshPowerSchedule() {
+      let delay = 15000;
+      try {
+        const data = await readFeed("power");
+        if (typeof data?.group !== "string" || !Array.isArray(data.days) ||
+            !data.days.every(day => typeof day?.date === "string" && Array.isArray(day.slots) &&
+              day.slots.every(slot => Number.isFinite(slot?.start) && Number.isFinite(slot.end)))) {
+          throw new TypeError("Invalid power schedule");
+        }
+        powerSchedule = data;
+        powerFailure = data.reason ? `YASNO: ${feedErrors.get(data.reason) ?? "Помилка"}` : "";
+        text("#power-updated", sourceTime(powerSchedule.updatedAt));
+        delay = pollDelay(data, delay);
+      } catch (error) {
+        powerFailure = reportFeedError("YASNO", error);
+        delay = retryDelay(error, delay);
+      } finally {
+        window.setTimeout(refreshPowerSchedule, delay);
+      }
+      const show = Boolean(powerSchedule?.group || powerFailure);
+      document.querySelector("#power-card").hidden = !show;
+      display.classList.toggle("has-power-schedule", show);
+      const now = new Date();
+      showPowerSchedule(now, timeFormatter.format(now));
     }
 
     async function refreshWeather() {
+      let delay = 60000;
       try {
-        showWeather(await readFeed("weather"));
-      } catch {
+        const data = await readFeed("weather");
+        if (!data?.reason && (!data?.current || !Array.isArray(data.forecast))) throw new TypeError("Invalid weather");
+        showWeather(data);
+        if (data.reason) {
+          text(".condition", feedErrors.get(data.reason) ?? "Помилка джерела");
+        }
+        delay = pollDelay(data, delay);
+      } catch (error) {
+        const failure = reportFeedError("Open-Meteo", error);
+        delay = retryDelay(error, delay);
         showWeather(null);
+        text(".condition", failure);
+      } finally {
+        window.setTimeout(refreshWeather, delay);
       }
-      window.setTimeout(refreshWeather, 60000);
     }
 
     async function refreshAlert() {
+      let delay = 60000;
       try {
         const data = await readFeed("alert");
+        if (!alertStates.has(data?.state)) throw new TypeError("Invalid alert status");
         showAlert(data.state, alertRegion, data.updatedAt, data.type);
-      } catch {
+        text("#alert-error", data.reason ? feedErrors.get(data.reason) ?? "Помилка джерела" : "");
+        delay = pollDelay(data, delay);
+      } catch (error) {
+        delay = retryDelay(error, delay);
         showAlert("unknown", alertRegion);
+        text("#alert-error", reportFeedError("Tryvoha.online", error));
+      } finally {
+        window.setTimeout(refreshAlert, delay);
       }
-      window.setTimeout(refreshAlert, 60000);
     }
 
     async function refreshReminders() {
+      let delay = 5000;
       try {
         const data = await readFeed("reminders");
+        if (!Array.isArray(data) || !data.every(item => typeof item?.text === "string")) throw new TypeError("Invalid reminders");
         const list = document.querySelector("#reminder-list");
         const signature = JSON.stringify(data.slice(0, 3));
         if (list.dataset.items !== signature) {
@@ -631,10 +899,12 @@
           }));
         }
         text("#reminder-note", !data.length ? "Нагадувань немає" : data.length > 3 ? `Ще ${data.length - 3}` : "");
-      } catch {
-        text("#reminder-note", "Нагадування недоступні");
+      } catch (error) {
+        delay = retryDelay(error, delay);
+        text("#reminder-note", `Нагадування: ${reportFeedError("Нагадування", error)}`);
+      } finally {
+        window.setTimeout(refreshReminders, delay);
       }
-      window.setTimeout(refreshReminders, 5000);
     }
 
     const display = document.querySelector(".display");
@@ -642,15 +912,22 @@
     let batteryRequest;
     let batteryTimer;
     const batteryNumber = new Intl.NumberFormat("uk-UA", { maximumFractionDigits: 1 });
+    const batteryErrors = new Map([
+      ["connecting", "Підключення…"], ["not_found", "BMS не знайдено"],
+      ["bluetooth_unavailable", "Bluetooth вимкнено"], ["source_unavailable", "Збій Bluetooth"],
+      ["not_configured", "BMS не задано"], ["python_version", "Потрібен Python 3.12+"],
+      ["dependency_missing", "Немає aiobmsble"], ["disabled", "Вимкнено"]
+    ]);
 
     function showBatteryStrip(data = {}) {
       const { battery_level, voltage, current, power } = data;
       const state = !Number.isFinite(current) ? "—" : current > 0 ? "Заряджається" : current < 0 ? "Розряджається" : "Очікує";
       const reading = (value, unit) => `${Number.isFinite(value) ? batteryNumber.format(value) : "—"} ${unit}`;
       const charge = Number.isFinite(battery_level) ? `${Math.round(battery_level)}%` : "—";
+      if (data.updatedAt) text("#battery-updated", sourceTime(data.updatedAt));
       text("#battery-level", charge);
       text("#header-battery-level", charge);
-      text("#battery-state", state);
+      text("#battery-state", data.error || batteryErrors.get(data.reason) || feedErrors.get(data.reason) || state);
       text("#battery-voltage", reading(voltage, "В"));
       text("#battery-current", reading(current, "А"));
       text("#battery-power", reading(power, "Вт"));
@@ -659,17 +936,17 @@
     async function refreshBatteryLevel() {
       const request = new AbortController();
       batteryRequest = request;
+      let delay = 1000;
       try {
-        const response = await fetch("/api/battery", {
-          signal: AbortSignal.any([request.signal, AbortSignal.timeout(25000)])
-        });
-        if (!response.ok) throw new Error();
-        const data = await response.json();
-        if (!request.signal.aborted) showBatteryStrip(data);
-      } catch {
-        if (!request.signal.aborted) showBatteryStrip();
+        const data = await readFeed("battery", AbortSignal.any([request.signal, AbortSignal.timeout(25000)]));
+        if (!request.signal.aborted) {
+          showBatteryStrip(data);
+          delay = pollDelay(data, delay);
+        }
+      } catch (error) {
+        if (!request.signal.aborted) showBatteryStrip({ error: reportFeedError("BMS", error) });
       } finally {
-        if (batteryRequest === request) batteryTimer = setTimeout(refreshBatteryLevel, 1000);
+        if (batteryRequest === request) batteryTimer = setTimeout(refreshBatteryLevel, delay);
       }
     }
 
@@ -696,6 +973,7 @@
     updateClock();
     if (window.location.protocol !== "file:") {
       refreshReminders();
+      refreshPowerSchedule();
       readFeed("display").then(({ remindersUrl, alertRegion: region }) => {
         const address = new URL(remindersUrl);
         const link = document.querySelector("#reminders-address");

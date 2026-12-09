@@ -1,18 +1,26 @@
+import argparse
 import hashlib
 import json
-import os
+import logging
 import signal
 import socket
 import sqlite3
 import time
 from contextlib import closing, suppress
 from datetime import datetime, timezone
+from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Lock
-from urllib.parse import urlencode, urlsplit
+from threading import Lock, Thread
+from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from .battery_ble import BatteryMonitor
+from .config import add_config_argument, config_path, parse_config
+from .power_schedule import (
+    ADDRESS_STEPS, GROUP_PATTERN, YASNO,
+    address_request, address_response, schedule_response,
+)
 
 
 PROJECT = Path(__file__).resolve().parent.parent
@@ -20,14 +28,13 @@ WEB_ROOT = PROJECT / "web"
 INDEX = WEB_ROOT / "index.html"
 REMINDERS_PAGE = WEB_ROOT / "reminders.html"
 BATTERY_PAGE = WEB_ROOT / "battery.html"
-REMINDERS_DB = PROJECT / "reminders.sqlite3"
 LAYOUT_SCRIPT = WEB_ROOT / "js" / "reminder-layout.js"
 LAYOUT_LIMITS = {
     "reminders-width": (23, 36, 27.5),
     "reminders-heading-size": (12, 26, 19),
     "reminders-text-size": (10, 24, 14),
 }
-DISPLAY_SWITCHES = ("battery-enabled", "battery-visible", "dark-theme", "picture-enabled")
+DISPLAY_SWITCHES = ("battery-enabled", "battery-visible", "dark-theme", "picture-enabled", "power-grid-visible")
 PICTURE_TYPES = {"image/png", "image/jpeg", "image/webp"}
 PICTURE_LIMIT = 5 * 1024 * 1024
 ICONS = {
@@ -40,28 +47,21 @@ CURRENT = (
     "cloud_cover", "weather_code", "is_day",
 )
 FORECAST_DAYS = 2
-WEATHER_URL = "https://api.open-meteo.com/v1/forecast?" + urlencode({
-    "latitude": 50.4501,
-    "longitude": 30.5234,
-    "timezone": "Europe/Kyiv",
-    "forecast_days": FORECAST_DAYS,
-    "wind_speed_unit": "ms",
-    "current": ",".join(CURRENT),
-    "hourly": "temperature_2m,weather_code,is_day",
-})
-ALERT_REGION = "kyiv"
-ALERT_REGION_NAME = "м. Київ"
-ALERT_URL = f"https://tryvoha.online/api/v1/alerts/{ALERT_REGION}"
 
 
-def read_json(url):
+def read_json(url, timeout):
     request = Request(url, headers={"Accept": "application/json"})
-    with urlopen(request, timeout=8) as response:
+    with urlopen(request, timeout=timeout) as response:
         return json.load(response)
 
 
-def fetch_weather():
-    data = read_json(WEATHER_URL)
+def fetch_weather(settings):
+    query = urlencode({
+        "latitude": settings["latitude"], "longitude": settings["longitude"],
+        "timezone": "Europe/Kyiv", "forecast_days": FORECAST_DAYS, "wind_speed_unit": "ms",
+        "current": ",".join(CURRENT), "hourly": "temperature_2m,weather_code,is_day",
+    })
+    data = read_json(f"https://api.open-meteo.com/v1/forecast?{query}", settings["timeout_seconds"])
     current = {field: data["current"][field] for field in CURRENT}
     hourly = data["hourly"]
     forecast = [
@@ -78,9 +78,10 @@ def fetch_weather():
 FORECAST_HOURS = {f"{hour:02d}:00" for hour in range(0, 24, 3)}
 
 
-def fetch_alert():
-    data = read_json(ALERT_URL)
-    if data["slug"] != ALERT_REGION or not isinstance(data["active"], bool):
+def fetch_alert(settings):
+    region = settings["region"]
+    data = read_json(f"https://tryvoha.online/api/v1/alerts/{region}", settings["timeout_seconds"])
+    if data["slug"] != region or not isinstance(data["active"], bool):
         raise ValueError("Invalid regional alert response")
     level = data["level"]
     if data["active"]:
@@ -98,40 +99,85 @@ def fetch_alert():
 
 
 class Feed:
-    def __init__(self, fetch, interval, unavailable):
-        self.fetch = fetch
-        self.interval = interval
+    def __init__(self, fetch, settings, policy, unavailable, *, keep_last=False):
+        self.name = fetch.__name__
+        self.fetch = partial(fetch, settings)
+        self.interval = settings["refresh_seconds"]
+        self.client_poll = settings["client_poll_seconds"]
+        self.retry = min(self.interval, policy["retry_seconds"])
+        self.slow_request = max(settings["timeout_seconds"], policy["slow_request_seconds"])
         self.unavailable = unavailable
+        self.keep_last = keep_last
         self.lock = Lock()
         self.expires = 0
-        self.data = None
+        self.data = {**unavailable, "reason": "loading"}
+        self.refresh_started = None
 
     def read(self):
         with self.lock:
-            if time.monotonic() >= self.expires:
+            now = time.monotonic()
+            if self.refresh_started is None and now >= self.expires:
+                worker = Thread(target=self.refresh, name=self.name, daemon=True)
                 try:
-                    self.data = self.fetch()
-                    if "reason" not in self.data:
-                        self.data["updatedAt"] = datetime.now(timezone.utc).isoformat()
-                    delay = self.interval
-                except (OSError, ValueError, KeyError, IndexError, TypeError):
-                    self.data = self.unavailable
-                    delay = min(self.interval, 60)
-                self.expires = time.monotonic() + delay
-            return self.data
+                    worker.start()
+                except RuntimeError:
+                    logging.exception("Could not start %s", worker.name)
+                    self.failure("internal_error")
+                    self.expires = time.monotonic() + self.retry
+                else:
+                    self.refresh_started = now
+            if self.refresh_started is None:
+                return {**self.data, "pollAfterSeconds": max(1, min(self.client_poll, self.expires - now))}
+            if now - self.refresh_started > self.slow_request:
+                data = self.data if self.keep_last else self.unavailable
+                return {**data, "reason": "timeout", "refreshing": True}
+            return {**self.data, "refreshing": True}
+
+    def failure(self, reason):
+        data = self.data if self.keep_last else self.unavailable
+        self.data = {**data, "reason": reason}
+
+    def refresh(self):
+        try:
+            data = {**self.fetch(), "updatedAt": datetime.now(timezone.utc).isoformat()}
+        except Exception as error:
+            if isinstance(error, TimeoutError) or (
+                isinstance(error, URLError) and isinstance(error.reason, TimeoutError)
+            ):
+                reason = "timeout"
+            elif isinstance(error, HTTPError):
+                reason = "http_error"
+            elif isinstance(error, OSError):
+                reason = "source_unavailable"
+            elif isinstance(error, (ValueError, KeyError, IndexError, TypeError)):
+                reason = "invalid_data"
+            else:
+                reason = "internal_error"
+            logging.exception("Feed %s failed (%s)", self.name, reason)
+            with self.lock:
+                self.failure(reason)
+                self.expires = time.monotonic() + self.retry
+                self.refresh_started = None
+        else:
+            with self.lock:
+                self.data = data
+                self.expires = time.monotonic() + self.interval
+                self.refresh_started = None
 
 
-BATTERY_MONITOR = BatteryMonitor()
-FEEDS = {
-    "/api/weather": Feed(fetch_weather, 600, {"reason": "source_unavailable"}),
-    "/api/alert": Feed(fetch_alert, 60, {
-        "state": "unknown", "reason": "source_unavailable",
-    }),
-}
+def fetch_power(settings):
+    url = f"{YASNO}/regions/{settings['region_id']}/dsos/{settings['dso_id']}/planned-outages"
+    groups = read_json(url, settings["timeout_seconds"])
+    if not isinstance(groups, dict) or not any(
+        GROUP_PATTERN.fullmatch(group) and isinstance(schedule, dict)
+        for group, schedule in groups.items()
+    ):
+        raise ValueError("Invalid YASNO schedule")
+    return {"groups": groups}
 
 
-def reminders(action=None, value=None):
-    with closing(sqlite3.connect(REMINDERS_DB)) as db, db:
+def reminders(db_path, action=None, value=None):
+    with closing(sqlite3.connect(db_path)) as db, db:
         db.execute("CREATE TABLE IF NOT EXISTS reminders (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL)")
         if action == "add":
             db.execute("INSERT INTO reminders (text) VALUES (?)", (value,))
@@ -146,8 +192,8 @@ def reminders(action=None, value=None):
         return [{"id": row[0], "text": row[1]} for row in rows]
 
 
-def reminder_layout(updates=None):
-    with closing(sqlite3.connect(REMINDERS_DB)) as db, db:
+def reminder_layout(db_path, updates=None):
+    with closing(sqlite3.connect(db_path)) as db, db:
         db.execute("CREATE TABLE IF NOT EXISTS reminder_layout (name TEXT PRIMARY KEY, value REAL NOT NULL)")
         if updates:
             db.executemany(
@@ -161,6 +207,15 @@ def reminder_layout(updates=None):
             **{name: bool(stored.get(name, False)) for name in DISPLAY_SWITCHES},
             "pictureRevision": picture[0] if picture else None,
         }
+
+
+def power_group(db_path, group=None):
+    with closing(sqlite3.connect(db_path)) as db, db:
+        db.execute("CREATE TABLE IF NOT EXISTS power_schedule (id INTEGER PRIMARY KEY, group_code TEXT NOT NULL)")
+        if group is not None:
+            db.execute("INSERT OR REPLACE INTO power_schedule VALUES (1, ?)", (group,))
+        row = db.execute("SELECT group_code FROM power_schedule WHERE id = 1").fetchone()
+        return row[0] if row else ""
 
 
 def display_picture(db, fields="content_type, body"):
@@ -179,16 +234,21 @@ def picture_matches(content_type, body):
 
 class DisplayHandler(BaseHTTPRequestHandler):
     def do_GET(self):
-        path = urlsplit(self.path).path
+        url = urlsplit(self.path)
+        path = url.path
         if path == "/api/battery":
             try:
-                enabled = reminder_layout()["battery-enabled"]
+                enabled = reminder_layout(self.server.db_path)["battery-enabled"]
             except sqlite3.Error:
-                enabled = False
-            data = BATTERY_MONITOR.read(enabled)
+                logging.exception("Could not read battery settings")
+                self.server.battery.read(False)
+                data = {"reason": "storage_unavailable"}
+            else:
+                data = self.server.battery.read(enabled)
+            data = {**data, "pollAfterSeconds": self.server.settings["battery"]["refresh_seconds"]}
             self.respond(json.dumps(data).encode(), "application/json")
-        elif path in FEEDS:
-            data = FEEDS[path].read()
+        elif path in self.server.feeds:
+            data = self.server.feeds[path].read()
             self.respond(json.dumps(data).encode(), "application/json")
         elif path in ("/", "/index.html"):
             self.respond(INDEX.read_bytes(), "text/html; charset=utf-8")
@@ -198,11 +258,13 @@ class DisplayHandler(BaseHTTPRequestHandler):
             self.respond(BATTERY_PAGE.read_bytes(), "text/html; charset=utf-8")
         elif path in ("/js/reminder-layout.js", "/reminder-layout.js"):
             self.respond(LAYOUT_SCRIPT.read_bytes(), "text/javascript; charset=utf-8")
+        elif path == "/js/power-settings.js":
+            self.respond((WEB_ROOT / "js" / "power-settings.js").read_bytes(), "text/javascript; charset=utf-8")
         elif path == "/api/reminder-layout":
             self.layout_response()
         elif path == "/api/display-picture":
             try:
-                with closing(sqlite3.connect(REMINDERS_DB)) as db:
+                with closing(sqlite3.connect(self.server.db_path)) as db:
                     picture = display_picture(db)
             except sqlite3.Error:
                 return self.send_error(503, "Picture storage unavailable")
@@ -211,6 +273,29 @@ class DisplayHandler(BaseHTTPRequestHandler):
             self.respond(picture[1], picture[0])
         elif path == "/api/reminders":
             self.reminder_response()
+        elif path == "/api/power":
+            try:
+                group = power_group(self.server.db_path)
+            except sqlite3.Error:
+                return self.send_error(503)
+            data = {"group": "", "days": []}
+            if group:
+                feed = self.server.power_feed.read()
+                data = schedule_response(feed["groups"], group)
+                if data["days"] and "updatedAt" in feed:
+                    data["updatedAt"] = feed["updatedAt"]
+                if "reason" in feed:
+                    data["reason"] = feed["reason"]
+                if feed.get("refreshing"):
+                    data["refreshing"] = True
+                if "pollAfterSeconds" in feed:
+                    data["pollAfterSeconds"] = feed["pollAfterSeconds"]
+            else:
+                data["pollAfterSeconds"] = self.server.settings["yasno"]["client_poll_seconds"]
+            data["addressTimeoutSeconds"] = self.server.settings["yasno"]["timeout_seconds"]
+            self.respond(json.dumps(data).encode(), "application/json")
+        elif path.removeprefix("/api/power/") in ADDRESS_STEPS and path.startswith("/api/power/"):
+            self.power_address(path.removeprefix("/api/power/"), url.query)
         elif path == "/api/display":
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
                 try:
@@ -223,7 +308,7 @@ class DisplayHandler(BaseHTTPRequestHandler):
                 host = bound_host
             self.respond(json.dumps({
                 "remindersUrl": f"http://{host}:{port}/reminders",
-                "alertRegion": {"name": ALERT_REGION_NAME},
+                "alertRegion": {"name": self.server.settings["alerts"]["name"]},
             }).encode(), "application/json")
         elif path in ICONS:
             self.respond(ICONS[path].read_bytes(), "image/svg+xml")
@@ -237,6 +322,8 @@ class DisplayHandler(BaseHTTPRequestHandler):
 
     def do_PUT(self):
         path = urlsplit(self.path).path
+        if path == "/api/power":
+            return self.write_power_group()
         if path == "/api/display-picture":
             return self.write_picture()
         if path == "/api/reminder-layout":
@@ -267,6 +354,37 @@ class DisplayHandler(BaseHTTPRequestHandler):
         if item_id is not None:
             self.write_reminder("edit", item_id)
 
+    def power_address(self, step, query):
+        settings = self.server.settings["yasno"]
+        try:
+            url = address_request(step, parse_qs(query, max_num_fields=6), settings)
+        except (KeyError, ValueError):
+            return self.send_error(400)
+        try:
+            result = address_response(step, read_json(url, settings["timeout_seconds"]))
+        except (OSError, ValueError, KeyError, TypeError):
+            return self.send_error(503, "Address lookup unavailable")
+        self.respond(json.dumps(result).encode(), "application/json")
+
+    def write_power_group(self):
+        if not self.same_origin():
+            return self.send_error(403)
+        if self.headers.get_content_type() != "application/json":
+            return self.send_error(415)
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= 128:
+                raise ValueError
+            group = json.loads(self.rfile.read(length))["group"]
+            if not isinstance(group, str) or (group and not GROUP_PATTERN.fullmatch(group)):
+                raise ValueError
+            result = power_group(self.server.db_path, group)
+        except (ValueError, KeyError, TypeError):
+            return self.send_error(400)
+        except sqlite3.Error:
+            return self.send_error(503)
+        self.respond(json.dumps({"group": result}).encode(), "application/json")
+
     def write_picture(self):
         if not self.same_origin():
             return self.send_error(403)
@@ -284,7 +402,7 @@ class DisplayHandler(BaseHTTPRequestHandler):
             return self.send_error(400, "Invalid picture")
         revision = hashlib.sha256(body).hexdigest()
         try:
-            with closing(sqlite3.connect(REMINDERS_DB)) as db, db:
+            with closing(sqlite3.connect(self.server.db_path)) as db, db:
                 db.execute("CREATE TABLE IF NOT EXISTS display_picture (id INTEGER PRIMARY KEY, content_type TEXT NOT NULL, body BLOB NOT NULL, revision TEXT NOT NULL)")
                 db.execute("INSERT OR REPLACE INTO display_picture VALUES (1, ?, ?, ?)", (content_type, body, revision))
         except sqlite3.Error:
@@ -327,18 +445,18 @@ class DisplayHandler(BaseHTTPRequestHandler):
 
     def layout_response(self, updates=None):
         try:
-            data = reminder_layout(updates)
+            data = reminder_layout(self.server.db_path, updates)
         except sqlite3.Error:
             return self.send_error(503, "Layout storage unavailable")
         if updates and updates.get("battery-enabled") is False:
-            BATTERY_MONITOR.read(False)
+            self.server.battery.read(False)
         self.respond(json.dumps(data).encode(), "application/json")
 
     def reminder_response(self, action=None, value=None):
         if action and not self.same_origin():
             return self.send_error(403)
         try:
-            data = reminders(action, value)
+            data = reminders(self.server.db_path, action, value)
         except LookupError:
             return self.send_error(404, "Reminder not found")
         except sqlite3.Error:
@@ -357,14 +475,33 @@ class DisplayHandler(BaseHTTPRequestHandler):
             self.wfile.write(body)
 
 
+class DisplayServer(ThreadingHTTPServer):
+    def __init__(self, address, settings, db_path):
+        self.settings = settings
+        self.db_path = db_path
+        self.battery = BatteryMonitor(settings["battery"])
+        policy = settings["feeds"]
+        self.power_feed = Feed(fetch_power, settings["yasno"], policy, {"groups": {}}, keep_last=True)
+        self.feeds = {
+            "/api/weather": Feed(fetch_weather, settings["weather"], policy, {}),
+            "/api/alert": Feed(fetch_alert, settings["alerts"], policy, {"state": "unknown"}),
+        }
+        super().__init__(address, DisplayHandler)
+
+
 def stop_server(_signum, _frame):
     raise KeyboardInterrupt
 
 
 def main():
-    host = os.environ.get("DISPLAY_HOST", "127.0.0.1")
-    port = int(os.environ.get("DISPLAY_PORT", "8000"))
-    with ThreadingHTTPServer((host, port), DisplayHandler) as server:
+    parser = argparse.ArgumentParser(description="Run the weather dashboard server")
+    add_config_argument(parser)
+    args = parser.parse_args()
+    settings = parse_config(parser, args.config)
+    server_settings = settings["server"]
+    host, port = server_settings["host"], server_settings["port"]
+    db_path = config_path(args.config, server_settings["database"])
+    with DisplayServer((host, port), settings, db_path) as server:
         signal.signal(signal.SIGTERM, stop_server)
         print(f"Display: http://{host}:{port}", flush=True)
         try:
@@ -372,7 +509,7 @@ def main():
         except KeyboardInterrupt:
             pass
         finally:
-            if not BATTERY_MONITOR.shutdown():
+            if not server.battery.shutdown():
                 print("Battery Bluetooth disconnect did not finish before shutdown.", flush=True)
 
 

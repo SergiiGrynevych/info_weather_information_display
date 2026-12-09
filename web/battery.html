@@ -45,7 +45,10 @@
       dependency_missing: "На сервері потрібна бібліотека aiobmsble",
       not_found: "Батарею не знайдено через Bluetooth",
       bluetooth_unavailable: "Bluetooth на сервері вимкнений або недоступний",
-      source_unavailable: "Дані батареї недоступні"
+      source_unavailable: "Дані батареї недоступні",
+      timeout: "Батарея не відповіла вчасно",
+      storage_unavailable: "Сховище налаштувань батареї недоступне",
+      internal_error: "Збій зчитування батареї. Повторюємо підключення."
     };
     const number = new Intl.NumberFormat("uk-UA", { maximumFractionDigits: 2 });
     const time = new Intl.DateTimeFormat("uk-UA", { hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: "Europe/Kyiv" });
@@ -72,14 +75,19 @@
     }
 
     async function refreshBattery() {
+      let delay = 1000;
       try {
         const response = await fetch("/api/battery", { signal: AbortSignal.timeout(25000) });
         if (!response.ok) throw new Error();
-        showBattery(await response.json());
+        const data = await response.json();
+        showBattery(data);
+        if (Number.isFinite(data.pollAfterSeconds) && data.pollAfterSeconds > 0) {
+          delay = Math.min(data.pollAfterSeconds * 1000, 2147483647);
+        }
       } catch {
         showBattery({ reason: "source_unavailable" });
       }
-      setTimeout(refreshBattery, 1000);
+      setTimeout(refreshBattery, delay);
     }
     refreshBattery();
   </script>

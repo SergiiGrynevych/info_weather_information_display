@@ -10,7 +10,7 @@
     main { max-width: 520px; margin: auto; }
     a { color: inherit; }
     form { display: grid; gap: 8px; }
-    input, button { min-height: 44px; padding: 8px 12px; border: 1px solid #000; font: inherit; }
+    input, button, select { min-height: 44px; padding: 8px 12px; border: 1px solid #000; font: inherit; }
     button { background: #000; color: #fff; cursor: pointer; }
     button:disabled { opacity: .5; }
     ul { padding: 0; list-style: none; }
@@ -22,6 +22,15 @@
     #reminders-controls input { width: 100%; padding: 0; accent-color: #000; }
     #reminders-controls .layout-switch { justify-content: start; flex-wrap: nowrap; align-items: center; }
     #reminders-controls .layout-switch input { width: 22px; min-height: 22px; flex-shrink: 0; }
+    .power-settings { margin: 12px 0; }
+    .power-settings form { margin-top: 12px; }
+    .power-settings [hidden] { display: none; }
+    .power-choice { display: grid; gap: 4px; margin-top: 8px; }
+    .power-result { margin: 10px 0; padding: 10px; border: 1px solid; }
+    .power-result p { margin: 4px 0 8px; }
+    .power-saved { margin: 10px 0; }
+    .power-saved span { display: inline-block; margin-right: 8px; }
+    #power-settings-status:empty { display: none; }
   </style>
 </head>
 <body>
@@ -31,6 +40,40 @@
     <details>
       <summary>Вигляд нагадувань на дисплеї</summary>
       <div id="reminders-controls"></div>
+    </details>
+    <details class="power-settings">
+      <summary>Графік світла · м. Київ</summary>
+      <div class="power-saved" id="power-saved" hidden>
+        <span id="power-saved-label"></span>
+        <button type="button" id="power-disable">Вимкнути показ</button>
+      </div>
+      <form id="power-address">
+        <label for="power-street-query">Вулиця й номер будинку</label>
+        <input id="power-street-query" maxlength="80" placeholder="Наприклад, вул. Місячних Ліхтарів, 69" required>
+        <button type="submit">Знайти чергу</button>
+      </form>
+      <label class="power-choice" id="power-street-choice" hidden>
+        Уточни вулицю
+        <select id="power-street"></select>
+      </label>
+      <label class="power-choice" id="power-house-choice" hidden>
+        Уточни будинок
+        <select id="power-house"></select>
+      </label>
+      <div class="power-result" id="power-result" hidden>
+        <strong id="power-result-address"></strong>
+        <p id="power-result-group"></p>
+        <button type="button" id="power-save-result">Зберегти чергу</button>
+      </div>
+      <p id="power-settings-status" role="status"></p>
+      <details>
+        <summary>Ввести номер черги вручну</summary>
+        <form id="power-group-form">
+          <label for="power-group">Черга YASNO</label>
+          <input id="power-group" inputmode="decimal" maxlength="6" placeholder="23.1" required>
+          <button type="submit">Зберегти чергу</button>
+        </form>
+      </details>
     </details>
     <form id="picture-form">
       <label for="picture-file">Картинка для дисплея</label>
@@ -158,5 +201,6 @@
     });
   </script>
   <script src="/js/reminder-layout.js"></script>
+  <script src="/js/power-settings.js"></script>
 </body>
 </html>

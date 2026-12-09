@@ -9,7 +9,11 @@ from tempfile import TemporaryDirectory
 
 
 SERVICE_NAME = "weather-display.service"
+EINK_SERVICE_NAME = "weather-eink.service"
 PROJECT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(PROJECT))
+
+from weather_display.config import add_config_argument, config_path, parse_config
 
 
 def unit_arg(value):
@@ -17,7 +21,7 @@ def unit_arg(value):
     return '"' + escaped.replace("\n", "\\n").replace("\r", "\\r") + '"'
 
 
-def service_unit(uid, python, project):
+def service_unit(uid, python, project, config):
     return f"""[Unit]
 Description=Weather and reminders dashboard
 Wants=network-online.target
@@ -26,10 +30,7 @@ After=network-online.target bluetooth.target
 [Service]
 Type=simple
 User={uid}
-Environment=DISPLAY_HOST=0.0.0.0
-Environment=DISPLAY_PORT=8000
-Environment=BATTERY_BLE_NAME=PC-5864
-ExecStart=:{unit_arg(python)} -u {unit_arg(project / "main.py")}
+ExecStart=:{unit_arg(python)} -u {unit_arg(project / "main.py")} --config {unit_arg(config)}
 Restart=on-failure
 RestartSec=5
 
@@ -38,8 +39,30 @@ WantedBy=multi-user.target
 """
 
 
+def eink_service_unit(python, project, config):
+    return f"""[Unit]
+Description=Waveshare e-paper dashboard
+Wants={SERVICE_NAME}
+After={SERVICE_NAME}
+
+[Service]
+Type=simple
+ExecStart=:{unit_arg(python)} -u {unit_arg(project / 'eink_display.py')} --config {unit_arg(config)}
+Restart=on-failure
+RestartSec=5
+KillMode=mixed
+KillSignal=SIGINT
+
+[Install]
+WantedBy=multi-user.target
+"""
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    add_config_argument(parser)
+    parser.add_argument("--with-eink", action="store_true",
+                        help="Also install the Waveshare display service")
     parser.add_argument("--print", action="store_true", dest="print_only",
                         help="Print the systemd unit without installing it")
     args = parser.parse_args()
@@ -49,23 +72,32 @@ def main():
     if uid == 0 and not args.print_only:
         parser.error("Run as your regular user. The installer calls sudo when needed.")
 
+    config = args.config.absolute()
+    settings = parse_config(parser, config)
     python = Path(sys.executable).absolute()
-    unit = service_unit(uid, python, PROJECT)
+    units = {SERVICE_NAME: service_unit(uid, python, PROJECT, config)}
+    if args.with_eink:
+        units[EINK_SERVICE_NAME] = eink_service_unit(python, PROJECT, config)
     if args.print_only:
-        print(unit, end="")
+        print("\n".join(units.values()), end="")
         return
     if sys.version_info < (3, 12):
         parser.error("Run with .venv312/bin/python for Bluetooth support.")
+    if args.with_eink:
+        driver = settings["eink"]["driver"]
+        if driver is None or not config_path(config, driver).is_file():
+            parser.error("Set eink.driver to an existing Waveshare driver file in config.json.")
 
     with TemporaryDirectory() as directory:
-        path = Path(directory) / SERVICE_NAME
-        path.write_text(unit, encoding="utf-8")
-        subprocess.run(["sudo", "install", "-m", "644", str(path),
-                        f"/etc/systemd/system/{SERVICE_NAME}"], check=True)
+        for name, unit in units.items():
+            path = Path(directory) / name
+            path.write_text(unit, encoding="utf-8")
+            subprocess.run(["sudo", "install", "-m", "644", str(path),
+                            f"/etc/systemd/system/{name}"], check=True)
     subprocess.run(["sudo", "systemctl", "daemon-reload"], check=True)
-    subprocess.run(["sudo", "systemctl", "enable", SERVICE_NAME], check=True)
-    subprocess.run(["sudo", "systemctl", "restart", SERVICE_NAME], check=True)
-    print(f"Installed {SERVICE_NAME}. Check: systemctl status {SERVICE_NAME}")
+    subprocess.run(["sudo", "systemctl", "enable", *units], check=True)
+    subprocess.run(["sudo", "systemctl", "restart", *units], check=True)
+    print(f"Installed {', '.join(units)}. Check: systemctl status {' '.join(units)}")
 
 
 if __name__ == "__main__":

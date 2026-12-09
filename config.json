@@ -1,0 +1,58 @@
+{
+  "server": {
+    "host": "0.0.0.0",
+    "port": 8000,
+    "database": "reminders.sqlite3"
+  },
+  "weather": {
+    "latitude": 50.4501,
+    "longitude": 30.5234,
+    "timeout_seconds": 8,
+    "refresh_seconds": 600,
+    "client_poll_seconds": 60
+  },
+  "alerts": {
+    "region": "kyiv",
+    "name": "м. Київ",
+    "timeout_seconds": 8,
+    "refresh_seconds": 60,
+    "client_poll_seconds": 60
+  },
+  "yasno": {
+    "region_id": 25,
+    "dso_id": 902,
+    "timeout_seconds": 8,
+    "refresh_seconds": 60,
+    "client_poll_seconds": 15
+  },
+  "feeds": {
+    "retry_seconds": 60,
+    "slow_request_seconds": 12
+  },
+  "battery": {
+    "name": "PC-5864",
+    "address": "",
+    "scan_timeout_seconds": 5,
+    "read_timeout_seconds": 15,
+    "disconnect_timeout_seconds": 8,
+    "refresh_seconds": 1,
+    "retry_seconds": 5
+  },
+  "eink": {
+    "url": null,
+    "driver": "epd7in5_V2.py",
+    "spi": "/dev/spidev1.1",
+    "gpiochip": "/dev/gpiochip0",
+    "pins": {"reset": 70, "data_command": 69, "busy": 72},
+    "interval_seconds": 1,
+    "partial_refresh": true,
+    "full_refresh_every": 30,
+    "spi_speed_hz": 4000000,
+    "busy_timeout_seconds": 30,
+    "browser_cache": "/home/orangepi/.cache/ms-playwright",
+    "chromium": null,
+    "browser_timeout_seconds": 10,
+    "capture_timeout_seconds": 5,
+    "retry_seconds": 5
+  }
+}

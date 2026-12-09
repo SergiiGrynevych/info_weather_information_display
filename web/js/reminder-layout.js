@@ -11,7 +11,8 @@
     ["battery-enabled", "Підключити зчитування батареї"],
     ["battery-visible", "Показувати батарею на дисплеї"],
     ["dark-theme", "Чорна тема дисплея"],
-    ["picture-enabled", "Показувати картинку на дисплеї"]
+    ["picture-enabled", "Показувати картинку на дисплеї"],
+    ["power-grid-visible", "Показувати шахматку світла"]
   ];
   const switchValues = {};
   let pending = {};
@@ -78,6 +79,7 @@
     if (display) {
       const dark = Boolean(switchValues["dark-theme"]);
       display.classList.toggle("dark-theme", dark);
+      display.classList.toggle("power-grid-enabled", Boolean(switchValues["power-grid-visible"]));
       const visible = Boolean(switchValues["battery-enabled"] && switchValues["battery-visible"]);
       const changed = display.classList.contains("with-battery") !== visible;
       display.classList.toggle("with-battery", visible);
