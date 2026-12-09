@@ -2,15 +2,24 @@
 
 import argparse
 from contextlib import ExitStack, closing
+from functools import partial
 from io import BytesIO
+from math import cos, radians, sin
 import os
 from pathlib import Path
 import time
 
-from weather_display.config import add_config_argument, config_path, parse_config
+from weather_display.config import DEFAULT_SPLASH_SECONDS, add_config_argument, config_path, parse_config
 
 
 SIZE = (800, 480)
+HAMMER_POSES = (
+    (0.00, 310, 155, -24, False),
+    (0.13, 325, 165, -10, False),
+    (0.27, 353, 175, 6, True),
+    (0.42, 336, 169, -23, False),
+    (0.57, 345, 163, -37, False),
+)
 
 
 def open_dashboard(page, url, timeout):
@@ -41,6 +50,44 @@ def capture(page, timeout):
     return frame
 
 
+def startup_frame(head_x, head_y, angle, impact):
+    from PIL import Image, ImageDraw, ImageFont
+
+    frame = Image.new("1", SIZE, 255)
+    draw = ImageDraw.Draw(frame)
+    center = SIZE[0] // 2
+
+    c, s = cos(radians(angle)), sin(radians(angle))
+    handle = ((-9, 9), (9, 9), (8, 108), (5, 116), (-5, 116), (-8, 108))
+    head = ((-45, -10), (-30, -16), (30, -16), (30, -21), (47, -21),
+            (47, 20), (30, 20), (30, 15), (-30, 15), (-45, 8))
+    for shape in (handle, head):
+        left = [(round(head_x + x * c - y * s), round(head_y + x * s + y * c)) for x, y in shape]
+        draw.polygon(left, fill=0)
+        draw.polygon([(2 * center - x, y) for x, y in left], fill=0)
+
+    if impact:
+        for offset in (-1, 0, 1):
+            draw.line((center + 5 * offset, 146, center + 15 * offset, 131), fill=0, width=3)
+
+    font = ImageFont.load_default(size=48)
+    draw.text((center, 302), "SV Incepion", fill=0, font=font, anchor="mt", stroke_width=1)
+    return frame
+
+
+def show_startup(duration, animate, present):
+    poses = HAMMER_POSES if animate else (HAMMER_POSES[-1],)
+    _, *pose = poses[0]
+    frame = startup_frame(*pose)
+    present(frame)
+    shown_at = time.monotonic()
+    for progress, *pose in poses[1:]:
+        time.sleep(max(0, shown_at + duration * progress - time.monotonic()))
+        frame = startup_frame(*pose)
+        present(frame)
+    return frame, shown_at + duration
+
+
 def error_frame(last_frame, message):
     from PIL import Image, ImageDraw, ImageFont
 
@@ -50,6 +97,18 @@ def error_frame(last_frame, message):
     draw.rectangle((8, bottom - 33, SIZE[0] - 8, bottom), fill=1, outline=0, width=2)
     draw.text((17, bottom - 27), message, fill=0, font=ImageFont.load_default(size=18))
     return frame
+
+
+def send_panel(frame, refresh, args, hardware):
+    if refresh:
+        if refresh(frame) == "Full":
+            print("Full panel refresh completed.", flush=True)
+    else:
+        from eink_waveshare import write_panel
+
+        print(f"Sending frame to {args.spi}...", flush=True)
+        write_panel(frame, args.driver, args.spi, args.gpiochip, args.pins, **hardware)
+        print("Panel refresh completed.", flush=True)
 
 
 def main():
@@ -104,19 +163,27 @@ def main():
         os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(config_path(args.config, settings["browser_cache"]))
     from playwright.sync_api import Error as BrowserError, sync_playwright
 
-    if args.driver:
-        from eink_waveshare import partial_output, write_panel
-
     previous = None
     last_frame = None
     page = None
     browser_timeout = 1000 * settings["browser_timeout_seconds"]
     capture_timeout = 1000 * settings["capture_timeout_seconds"]
+    splash_seconds = settings.get("splash_seconds", DEFAULT_SPLASH_SECONDS)
+    splash_until = 0
     hardware = {"speed_hz": settings["spi_speed_hz"], "busy_timeout": settings["busy_timeout_seconds"]}
     with ExitStack() as stack, ExitStack() as browser_stack:
-        refresh = stack.enter_context(partial_output(
-            args.driver, args.spi, args.gpiochip, args.pins, args.full_refresh_every, **hardware,
-        )) if args.partial else None
+        refresh = None
+        if args.partial:
+            from eink_waveshare import partial_output
+
+            refresh = stack.enter_context(partial_output(
+                args.driver, args.spi, args.gpiochip, args.pins, args.full_refresh_every, **hardware,
+            ))
+        present = partial(send_panel, refresh=refresh, args=args, hardware=hardware)
+        if args.driver and splash_seconds:
+            animate = refresh is not None and args.full_refresh_every >= len(HAMMER_POSES)
+            last_frame, splash_until = show_startup(splash_seconds, animate, present)
+            previous = last_frame.tobytes()
         while True:
             started = time.monotonic()
             failure = None
@@ -149,6 +216,9 @@ def main():
             else:
                 failure = None
                 last_frame = frame
+            if splash_until:
+                time.sleep(max(0, splash_until - time.monotonic()))
+                splash_until = 0
             pixels = frame.tobytes()
             if pixels != previous:
                 if args.png:
@@ -160,13 +230,8 @@ def main():
                         print(f"Could not save preview: {error}", flush=True)
                     else:
                         print(f"Preview saved: {args.png}", flush=True)
-                if refresh:
-                    mode = refresh(frame)
-                    print(f"{mode} panel refresh completed.", flush=True)
-                elif args.driver:
-                    print(f"Sending frame to {args.spi}...", flush=True)
-                    write_panel(frame, args.driver, args.spi, args.gpiochip, args.pins, **hardware)
-                    print("Panel refresh completed.", flush=True)
+                if args.driver:
+                    present(frame)
                 previous = pixels
             if args.interval is None:
                 break

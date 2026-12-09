@@ -7,6 +7,7 @@ from pathlib import Path
 
 
 DEFAULT_CONFIG = Path(__file__).resolve().parent.parent / "config.json"
+DEFAULT_SPLASH_SECONDS = 6
 
 
 def add_config_argument(parser):
@@ -62,6 +63,9 @@ def load_config(path):
             raise ValueError("server.port must be at most 65535")
         if type(data["eink"]["partial_refresh"]) is not bool:
             raise ValueError("eink.partial_refresh must be true or false")
+        splash = data["eink"].get("splash_seconds", DEFAULT_SPLASH_SECONDS)
+        if type(splash) not in (int, float) or not isfinite(splash) or splash < 0:
+            raise ValueError("eink.splash_seconds must be a nonnegative number")
         pins = [data["eink"]["pins"][name] for name in ("reset", "data_command", "busy")]
         if any(type(pin) is not int or pin < 0 for pin in pins) or len(set(pins)) != 3:
             raise ValueError("eink.pins must contain distinct nonnegative GPIO offsets")

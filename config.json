@@ -45,6 +45,7 @@
     "gpiochip": "/dev/gpiochip0",
     "pins": {"reset": 70, "data_command": 69, "busy": 72},
     "interval_seconds": 1,
+    "splash_seconds": 6,
     "partial_refresh": true,
     "full_refresh_every": 30,
     "spi_speed_hz": 4000000,

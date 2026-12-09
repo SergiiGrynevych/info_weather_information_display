@@ -41,6 +41,9 @@ ICONS = {
     f"/icons/{name}.svg": WEB_ROOT / "icons" / f"{name}.svg"
     for name in ("clear", "drone", "rocket", "unknown")
 }
+POLL_ENDPOINTS = {
+    "/api/alert", "/api/battery", "/api/power", "/api/reminder-layout", "/api/reminders", "/api/weather",
+}
 CURRENT = (
     "temperature_2m", "apparent_temperature", "relative_humidity_2m",
     "wind_speed_10m", "wind_direction_10m", "pressure_msl",
@@ -233,6 +236,11 @@ def picture_matches(content_type, body):
 
 
 class DisplayHandler(BaseHTTPRequestHandler):
+    def log_request(self, code="-", size="-"):
+        if self.command == "GET" and code == 200 and urlsplit(self.path).path in POLL_ENDPOINTS:
+            return
+        super().log_request(code, size)
+
     def do_GET(self):
         url = urlsplit(self.path)
         path = url.path
