@@ -1,0 +1,1 @@
+© 2026 Sergii Grynevych. All rights reserved. Use, copying, modification and distribution of Sergii Grynevych as author (SV Inception as logo) code is permitted only with the prior written consent of the copyright holder. For commercial license, please contact grinevich.sergey.official@gmail.com
